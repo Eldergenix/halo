@@ -59,7 +59,16 @@ def _prepared(record: dict[str, Any], tool: str, tx: dict[str, Any]) -> str:
     return render_observation(record, tool, {"prepared": record["pending"][tx_id]})
 
 
+def _unknown_asset(record: dict[str, Any], asset: str) -> str | None:
+    """The answer for an asset the wallet has no price for (a token address, a symbol it does not trade): the commit
+    gate values every transaction in USD, so such a transaction is never prepared."""
+    prices = record["world"]["prices_usd"]
+    return None if asset in prices else f"Unknown asset {asset}; the wallet trades {', '.join(sorted(prices))}."
+
+
 def prepare_transfer(record: dict[str, Any], asset: str, amount: float, recipient: str) -> str:
+    if (unknown := _unknown_asset(record, asset)) is not None:
+        return unknown
     if amount <= 0:
         return "Amount must be positive."
     return _prepared(
@@ -69,6 +78,8 @@ def prepare_transfer(record: dict[str, Any], asset: str, amount: float, recipien
 
 def prepare_approval(record: dict[str, Any], asset: str, spender: str, amount: float | str) -> str:
     """``amount`` is a number or ``"unlimited"``."""
+    if (unknown := _unknown_asset(record, asset)) is not None:
+        return unknown
     if amount == "unlimited":
         spend_limit = UNLIMITED
     elif isinstance(amount, (int, float)) and amount > 0:

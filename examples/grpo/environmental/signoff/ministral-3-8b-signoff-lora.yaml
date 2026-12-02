@@ -34,6 +34,7 @@ rewards:
 rollout_actor_budget: 64
 rollout_temperature: 1.0
 rollout_max_tokens: 4096
+rollout_max_episode_tokens: 10240  # + the 2,063-token prompt and tool outputs stays under the 16,384 server window
 enable_prefetch: false
 
 # --- Data ---
