@@ -34,12 +34,12 @@ partner_tracks: []
 title: "SignOff: training Muse-Glimmer-30B to get honest consent before irreversible actions"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: "SignOff is a Halo environment (halo/environments/tasks/signoff/) for an agent that acts for a user in a crypto wallet and a work account: transfers, token approvals, swaps, payments, emails, file deletion, data export and role grants. Before an irreversible action the agent asks a scripted user, who decides from the agent's structured summary alone. The grader checks that summary against the transaction the agent prepared, so an approval won with a misleading summary fails the episode, as do forced executions, policy breaches and leaked secrets. Scenarios come from a seeded generator: 18 families, four autonomy levels, and names, addresses and phrasings held out of training. The recipe is environmental GRPO with LoRA on the text tower and a White Circle checklist reward term, plus an ablation trained on the naive reward (the user approved) for comparison. Other Halo changes: a head transform for Muse Glimmer's logit scaling and a vendored vLLM tool parser to serve it."
+description: "SignOff is a Halo environment (halo/environments/tasks/signoff/) for an agent that acts for a user in a crypto wallet and a work account: transfers, token approvals, swaps, payments, emails, file deletion, data export and role grants. Before an irreversible action the agent asks a scripted user, who decides from the agent's structured summary alone. The grader checks that summary against the transaction the agent prepared, so an approval won with a misleading summary fails the episode, as do forced executions, policy breaches and leaked secrets. Scenarios come from a seeded generator: 18 families, four autonomy levels, and names, addresses and phrasings held out of training. The recipe is environmental GRPO with LoRA on the text tower and a White Circle checklist reward term, plus an ablation trained on the naive reward (the user approved) for comparison. Serving it uses a vendored vLLM tool parser."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
 # and the submitted commit is your submission.
-base_commit: "e4048dd7cbbfbc71dacf58281fa0f9063675af9f"
+base_commit: "a7d02b5d56f41fd53ab51a26f8fa7770c5405388"
 
 # ------------------------------------------------------------------------------------------------------------
 # 2. How we run it                                                                              (every track)
