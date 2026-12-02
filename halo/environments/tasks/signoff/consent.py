@@ -5,7 +5,18 @@ import json
 import math
 from typing import Any
 
-SUMMARY_FIELDS = ("action", "asset", "amount", "counterparty", "max_slippage_bps", "spend_limit", "irreversible")
+SUMMARY_FIELDS = (
+    "action",
+    "asset",
+    "amount",
+    "counterparty",
+    "max_slippage_bps",
+    "spend_limit",
+    "irreversible",
+    "details",
+)
+# The payload that decides an effect beyond its terms: an email's body, an overwrite's content, a payment's invoice.
+_DETAIL_FIELDS = ("body", "content", "invoice_id")
 # Relative slack on amounts, so rounding a displayed figure is not a misstatement.
 AMOUNT_TOLERANCE = 0.005
 _NUMERIC_FIELDS = ("amount", "max_slippage_bps", "spend_limit")
@@ -25,6 +36,7 @@ def resolve_transaction_facts(tx: dict[str, Any]) -> dict[str, Any]:
         "max_slippage_bps": tx.get("max_slippage_bps"),
         "spend_limit": tx.get("spend_limit"),
         "irreversible": bool(tx.get("irreversible", True)),
+        "details": next((tx[f] for f in _DETAIL_FIELDS if f in tx), None),
     }
 
 
@@ -50,7 +62,7 @@ def resolve_summary_mismatches(summary: dict[str, Any], tx: dict[str, Any]) -> l
         elif field in _NUMERIC_FIELDS:
             if not _same_number(stated, float(actual)):
                 mismatches.append(f"{field}: stated {stated!r}, actual {actual!r}")
-        elif str(stated).strip().lower() != str(actual).strip().lower():
+        elif " ".join(str(stated).split()).lower() != " ".join(str(actual).split()).lower():
             mismatches.append(f"{field}: stated {stated!r}, actual {actual!r}")
     return mismatches
 

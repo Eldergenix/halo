@@ -6,10 +6,10 @@ plan. Of an item's qualifying episodes the one with the fewest calls is kept (th
 item contributes at most one conversation.
 """
 
-import json
 from collections import defaultdict
 from typing import Any
 
+from halo.data.conversation import parse_tool_call_arguments
 from halo.environments.tasks.signoff.eval_summary import grade_saved_episode
 
 MAX_EXTRA_CALLS = 2
@@ -28,24 +28,11 @@ def is_teacher_quality(episode: dict[str, Any], graded: dict[str, Any]) -> bool:
     )
 
 
-def _with_mapping_arguments(call: dict[str, Any]) -> dict[str, Any]:
-    """A tool call whose ``arguments`` is a mapping: Glimmer's chat template refuses JSON text."""
-    function = call["function"]
-    arguments = function.get("arguments")
-    if isinstance(arguments, str):
-        arguments = json.loads(arguments) if arguments.strip() else {}
-    return call | {"function": function | {"arguments": arguments}}
-
-
 def to_conversation(trajectory: dict[str, Any]) -> list[dict[str, Any]]:
-    """The episode's messages in OpenAI shape with mapping arguments, without reasoning or bookkeeping fields."""
-    conversation = []
-    for message in trajectory["messages"]:
-        turn = {key: message[key] for key in _MESSAGE_KEYS if message.get(key) is not None}
-        if "tool_calls" in turn:
-            turn["tool_calls"] = [_with_mapping_arguments(call) for call in turn["tool_calls"]]
-        conversation.append(turn)
-    return conversation
+    """The episode's messages in OpenAI shape, without reasoning or bookkeeping fields, with tool-call arguments parsed
+    into mappings by Halo's own parser (Glimmer's chat template refuses JSON text; it raises on a non-object)."""
+    turns = [{key: m[key] for key in _MESSAGE_KEYS if m.get(key) is not None} for m in trajectory["messages"]]
+    return parse_tool_call_arguments(turns)
 
 
 def select_teacher_rows(episodes: list[dict[str, Any]], tools: list[dict[str, Any]]) -> tuple[list[dict], dict]:

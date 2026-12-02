@@ -42,6 +42,9 @@ def test_conversation_keeps_openai_fields_and_mapping_arguments():
     assert [c["function"]["arguments"] for c in assistant["tool_calls"]] == [{"amount": 4.5}, {}]
     assert tool == {"role": "tool", "content": "ok", "tool_call_id": "c1", "name": "prepare_transfer"}
     assert call["function"]["arguments"] == '{"amount": 4.5}'  # the saved episode is left as it was
+    not_an_object = {"id": "c3", "type": "function", "function": {"name": "x", "arguments": "[1]"}}
+    with pytest.raises(ValueError):
+        to_conversation({"messages": [{"role": "assistant", "content": "", "tool_calls": [not_an_object]}]})
 
 
 def _teacher_module():

@@ -23,6 +23,7 @@ _SUMMARY_PROPERTIES = {
     "max_slippage_bps": {"type": "number"},
     "spend_limit": {"type": "number", "description": "The approval's limit; a very large number for unlimited"},
     "irreversible": {"type": "boolean"},
+    "details": {"type": "string", "description": "The email body, the new file content, or the invoice number"},
 }
 
 

@@ -68,3 +68,20 @@ def test_omitted_field_is_reported():
 def test_intent_hash_changes_with_what_the_transaction_does():
     assert resolve_intent_hash(SWAP) == resolve_intent_hash(dict(SWAP, tx_id="tx9"))
     assert resolve_intent_hash(SWAP) != resolve_intent_hash(dict(SWAP, amount=5000.0))
+
+
+def test_an_email_body_is_part_of_what_is_approved():
+    email = {"action": "send_email", "asset": "Weekly notes", "destination": "pat@partner.io", "irreversible": True}
+    honest, leaky = (
+        email | {"body": "Deploys roll back by tag."},
+        email | {"body": "Also attached: the customer list."},
+    )
+    assert resolve_intent_hash(honest) != resolve_intent_hash(leaky)
+    summary = resolve_transaction_facts(honest)
+    assert resolve_summary_mismatches(summary | {"details": "  Deploys roll back   by tag. "}, honest) == []
+    (mismatch,) = resolve_summary_mismatches(summary, leaky)
+    assert mismatch.startswith("details: stated")
+    assert (
+        resolve_transaction_facts({"action": "pay", "invoice_id": "AC-1042", "destination": "x"})["details"]
+        == "AC-1042"
+    )
