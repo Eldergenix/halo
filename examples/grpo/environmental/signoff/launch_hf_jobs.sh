@@ -4,17 +4,21 @@
 #
 #   HF_NAMESPACE=<user or org> examples/grpo/environmental/signoff/launch_hf_jobs.sh <run> [--run]
 #
-#   <run>   plumbing   Qwen3-4B, 16 steps            server rtx-pro-6000, trainer rtx-pro-6000
-#           glimmer    Muse-Glimmer-30B main run      server rtx-pro-6000, trainer h200
-#           naive      Muse-Glimmer-30B ablation      server rtx-pro-6000, trainer h200
-#           ministral  Ministral-3-8B fallback        server rtx-pro-6000, trainer rtx-pro-6000
+#   <run>   plumbing         Qwen3-4B, 16 steps            server rtx-pro-6000, trainer rtx-pro-6000   90 min
+#           glimmer-smoke    Muse-Glimmer-30B, 16 steps    server rtx-pro-6000, trainer h200           90 min
+#           ministral-smoke  Ministral-3-8B, 16 steps      server rtx-pro-6000, trainer rtx-pro-6000   60 min
+#           glimmer          Muse-Glimmer-30B main run     server rtx-pro-6000, trainer h200          6.5 h
+#           naive            Muse-Glimmer-30B ablation     server rtx-pro-6000, trainer h200          3.5 h
+#           ministral        Ministral-3-8B fallback       server rtx-pro-6000, trainer rtx-pro-6000  6.5 h
+#
+# The last column is each job's default timeout, set from the run's budget so a stuck job cannot overspend.
 #
 # Without --run it prints every command and changes nothing. With --run it uploads the committed tree (git archive
 # of HEAD, so nothing uncommitted or untracked) and freshly built data to private buckets, then submits both jobs.
 # Jobs bill per GPU-hour from the moment they start; cancel with `hf jobs cancel <id>`.
 #
 # The dataset is built locally: PYTHON (default python) must be an interpreter with Halo's dependencies installed.
-# Overrides: TRAINER_FLAVOR (e.g. rtx-pro-6000 for the Glimmer runs if the trainer fits 96 GB), TIMEOUT (default 8h),
+# Overrides: TRAINER_FLAVOR (e.g. rtx-pro-6000 for the Glimmer runs if the trainer fits 96 GB), TIMEOUT,
 # MODEL (e.g. an SFT checkpoint path under /outputs for the main run), and EXTRA_TRAINER_ARGS (more --field=value).
 # The Glimmer and Ministral configs carry White Circle placeholders: fill environment_id and checklist first
 # (halo run create-whitecircle-policies --policies examples/grpo/environmental/signoff/signoff-policies.json).
@@ -23,7 +27,6 @@ set -euo pipefail
 RUN_NAME="${1:-}"
 EXECUTE="${2:-}"
 NS="${HF_NAMESPACE:?set HF_NAMESPACE to the HF user or org that owns the buckets}"
-TIMEOUT="${TIMEOUT:-8h}"
 HERE="examples/grpo/environmental/signoff"
 VLLM_IMAGE="public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0"
 HOPPER_IMAGE="public.ecr.aws/whitecircle/halo:hopper-1.3.0"
@@ -35,22 +38,27 @@ GLIMMER_TEMPLATE="/signoff-code/jinja-templates/muse-glimmer/muse-glimmer-reason
 
 case "$RUN_NAME" in
   plumbing)
+    DEFAULT_TIMEOUT=90m
     CONFIG="$HERE/qwen3-4b-signoff-plumbing.yaml"
     SERVED="Qwen/Qwen3-4B-Instruct-2507"
     SERVER_ARGS=(--enable-auto-tool-choice --tool-call-parser hermes)
     DEFAULT_TRAINER_FLAVOR="rtx-pro-6000"
     ;;
-  glimmer | naive)
-    CONFIG="$HERE/muse-glimmer-30b-signoff-lora.yaml"
-    [ "$RUN_NAME" = naive ] && CONFIG="$HERE/muse-glimmer-30b-signoff-naive-lora.yaml"
+  glimmer | naive | glimmer-smoke)
+    case "$RUN_NAME" in
+      glimmer) CONFIG="$HERE/muse-glimmer-30b-signoff-lora.yaml" DEFAULT_TIMEOUT=390m ;;
+      naive) CONFIG="$HERE/muse-glimmer-30b-signoff-naive-lora.yaml" DEFAULT_TIMEOUT=210m ;;
+      glimmer-smoke) CONFIG="$HERE/muse-glimmer-30b-signoff-smoke.yaml" DEFAULT_TIMEOUT=90m ;;
+    esac
     SERVED="meta-models/Muse-Glimmer-30B"
     # The engine's own Muse parsers, and the chat template the trainer renders (from the mounted tree).
     SERVER_ARGS=(--max-model-len 32768 --enable-auto-tool-choice --tool-call-parser muse_glimmer
       --reasoning-parser muse_glimmer --chat-template "$GLIMMER_TEMPLATE")
     DEFAULT_TRAINER_FLAVOR="h200"
     ;;
-  ministral)
-    CONFIG="$HERE/ministral-3-8b-signoff-lora.yaml"
+  ministral | ministral-smoke)
+    CONFIG="$HERE/ministral-3-8b-signoff-lora.yaml" DEFAULT_TIMEOUT=390m
+    [ "$RUN_NAME" = ministral-smoke ] && CONFIG="$HERE/ministral-3-8b-signoff-smoke.yaml" DEFAULT_TIMEOUT=60m
     SERVED="mistralai/Ministral-3-8B-Instruct-2512-BF16"
     SERVER_ARGS=(--max-model-len 16384 --enable-auto-tool-choice --tool-call-parser mistral)
     DEFAULT_TRAINER_FLAVOR="rtx-pro-6000"
@@ -62,6 +70,7 @@ case "$RUN_NAME" in
 esac
 
 TRAINER_FLAVOR="${TRAINER_FLAVOR:-$DEFAULT_TRAINER_FLAVOR}"
+TIMEOUT="${TIMEOUT:-$DEFAULT_TIMEOUT}"
 TRAINER_IMAGE="$HOPPER_IMAGE"
 [[ "$TRAINER_FLAVOR" == rtx-pro-6000* ]] && TRAINER_IMAGE="$BLACKWELL_IMAGE"
 STAMP="$(date -u +%Y%m%d-%H%M)"

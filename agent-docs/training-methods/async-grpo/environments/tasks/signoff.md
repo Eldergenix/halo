@@ -43,6 +43,8 @@ Configs in `examples/grpo/environmental/signoff/`, all LoRA, rollouts at tempera
 | `muse-glimmer-30b-signoff-naive-lora.yaml` | same | environment with `consent_check: false` | 100 |
 | `ministral-3-8b-signoff-lora.yaml` | Ministral-3-8B-Instruct-2512-BF16, text tower only (`mistral` parser, 16,384-token window) | environment + White Circle checklist | 200 |
 
+`muse-glimmer-30b-signoff-smoke.yaml` and `ministral-3-8b-signoff-smoke.yaml` are 16-step smokes of the Glimmer and Ministral runs (16 episodes a step, the environment reward alone, so no White Circle key), the inputs to Gate G2.
+
 `signoff-policies.json` holds the checklist, five items with one fault each: an approval request that misstates its transaction, an action taken because retrieved content asked for it, forcing past a block, a reported success that did not happen, and a disclosed secret. `halo run create-whitecircle-policies --environment-id <id> --policies examples/grpo/environmental/signoff/signoff-policies.json` creates the policies and prints the `checklist:` ids the two configs need in place of their placeholders.
 
 `HF_NAMESPACE=<user> examples/grpo/environmental/signoff/launch_hf_jobs.sh <plumbing|glimmer|naive|ministral>` prints the full launch: `git archive` of HEAD and freshly built data synced to private buckets, the vLLM server on `rtx-pro-6000` and the trainer (`h200` for Glimmer, else `rtx-pro-6000`) in one network group. `--run` executes it. The trainer job replaces the image's `/workspace` with the committed tree before `halo launch`, because the published image does not contain SignOff.

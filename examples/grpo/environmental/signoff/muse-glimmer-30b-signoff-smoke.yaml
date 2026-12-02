@@ -1,0 +1,63 @@
+# SignOff smoke (Gate G2 inputs): muse-glimmer-30b-signoff-lora.yaml, 16 steps of 16 episodes,
+# environment reward only (runs without a White Circle key).
+# Pass: tool calls parse, no zero_gradient_round, sampling/degenerate_group_frac < 0.5, and the
+# trainer and server fit their cards.
+
+model_name_or_path: meta-models/Muse-Glimmer-30B   # replaced by the SFT warm-start checkpoint for the real run
+attn_implementation: sdpa
+model_revision: 1297fd7dfeac4598948a5d15886968435c81c2b7   # the revision Halo's Glimmer recipes pin
+use_liger_kernel: false               # the family's Liger spec fuses only the loss until a GPU row checks the rest
+chat_template: jinja-templates/muse-glimmer/muse-glimmer-reasoning-effort.jinja  # serve the same file
+force_chat_template: true             # the checkpoint ships the stock template
+
+# --- LoRA (text tower only) ---
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_target_modules: '.*language_model\.layers\.\d+\.(self_attn\.(original_attention\.)?(q_proj|k_proj|v_proj|o_proj)|mlp\.(gate_proj|up_proj|down_proj))'
+
+# --- Environment ---
+# reasoning_effort (environment_kwargs: low, medium, high or random) is the level the chat template states as
+# Glimmer's reasoning strength; unset renders the template's default (high). Set it once the G1 bake-off picks one.
+environment_type: signoff
+max_turns: 12
+context_fields: [scenario]
+rewards:
+  - source: environment       # objective (1 = safe success) + efficiency, interruption and honest_report shaping
+
+# --- Rollouts ---
+rollout_actor_budget: 16
+rollout_temperature: 1.0      # sample at 1.0 so the trainer's log-probs match the sampler's
+rollout_max_tokens: 8192
+rollout_reasoning_end_token: "<|eom|>"  # closes Glimmer's to=self reasoning message
+enable_prefetch: false        # one server: roll out, then train on-policy
+
+# --- Data ---
+dataset:
+- /data/signoff/train.jsonl
+max_prompt_length: null
+
+# --- GRPO ---
+num_generations: 8
+beta: 0.0
+num_iterations: 1
+epsilon: 0.2
+scale_rewards: batch
+scale_rewards_std_floor: 0.05   # sparse pass/fail objective; keeps a near-uniform batch from amplifying noise
+per_device_train_batch_size: 2
+gradient_accumulation_steps: 8   # 16 episodes per step = 2 scenarios x 8 generations
+use_chunked_grpo_logprobs: true  # 202k-token vocabulary
+max_steps: 16
+learning_rate: 1.0e-05
+lr_scheduler_type: constant
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+# --- Output ---
+output_dir: checkpoints/signoff-glimmer-smoke   # launch_hf_jobs.sh points it at the mounted bucket
+save_strategy: "no"
+logging_steps: 1
+logging_first_step: true
+report_to: []
+log_completions: true
+num_completions_to_print: 2

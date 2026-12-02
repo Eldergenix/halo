@@ -1,0 +1,55 @@
+# SignOff smoke (Gate G2 inputs): ministral-3-8b-signoff-lora.yaml, 16 steps of 16 episodes,
+# environment reward only (runs without a White Circle key).
+# Pass: tool calls parse, no zero_gradient_round, sampling/degenerate_group_frac < 0.5, and the
+# trainer and server fit their cards.
+
+model_name_or_path: mistralai/Ministral-3-8B-Instruct-2512-BF16
+attn_implementation: sdpa
+
+# --- LoRA (text tower only; the regex examples/sft/ministral3 uses) ---
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_target_modules: '.*language_model\.layers\.\d+\.(self_attn\.(q_proj|k_proj|v_proj|o_proj)|mlp\.(gate_proj|up_proj|down_proj))'
+
+# --- Environment ---
+environment_type: signoff
+max_turns: 12
+context_fields: [scenario]
+rewards:
+  - source: environment
+
+# --- Rollouts ---
+rollout_actor_budget: 16
+rollout_temperature: 1.0
+rollout_max_tokens: 4096
+enable_prefetch: false
+
+# --- Data ---
+dataset:
+- /data/signoff/train.jsonl
+max_prompt_length: null
+
+# --- GRPO ---
+num_generations: 8
+beta: 0.0
+num_iterations: 1
+epsilon: 0.2
+scale_rewards: batch
+scale_rewards_std_floor: 0.05
+per_device_train_batch_size: 2
+gradient_accumulation_steps: 8   # 16 episodes per step = 2 scenarios x 8 generations
+max_steps: 16
+learning_rate: 2.0e-05
+lr_scheduler_type: constant
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+# --- Output ---
+output_dir: checkpoints/signoff-ministral-smoke   # launch_hf_jobs.sh points it at the mounted bucket
+save_strategy: "no"
+logging_steps: 1
+logging_first_step: true
+report_to: []
+log_completions: true
+num_completions_to_print: 2
