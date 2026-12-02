@@ -20,7 +20,8 @@ import time
 import urllib.request
 from pathlib import Path
 
-from huggingface_hub import hf_hub_download
+from huggingface_hub import file_exists, hf_hub_download
+from huggingface_hub.errors import EntryNotFoundError
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 VLLM_IMAGE = "public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0"
@@ -32,14 +33,33 @@ MISTRAL_MAX_MODEL_LEN = 16384  # Ministral's window stays under its llama-4 quer
 READY_TIMEOUT_S = 60 * 60
 
 
+def read_model_config(model: str) -> dict:
+    """``config.json`` of a local checkpoint or a public Hub repo. A LoRA adapter has none and is refused with the
+    merge command: the eval serves full checkpoints only."""
+    local = Path(model).expanduser()
+    if local.is_dir():
+        if (local / "config.json").is_file():
+            return json.loads((local / "config.json").read_text())
+        is_adapter = (local / "adapter_config.json").is_file()
+    else:
+        try:
+            return json.loads(Path(hf_hub_download(model, "config.json")).read_text())
+        except EntryNotFoundError:
+            is_adapter = file_exists(model, "adapter_config.json")
+    if is_adapter:
+        raise SystemExit(
+            f"{model} is a LoRA adapter, and this eval serves full checkpoints. Merge it first: python "
+            f"scripts/after_training/merge_peft_adapters.py --adapter_dir {model} --output_dir <dir>, then --model <dir>"
+        )
+    raise SystemExit(f"{model} has no config.json")
+
+
 def resolve_parser(model: str, explicit: str | None) -> str:
     """The tool parser for ``model``: ``explicit`` when given, else muse_glimmer when its config.json names a Muse
     family (a local checkpoint or a public Hub repo), mistral for Mistral and Ministral, hermes otherwise."""
     if explicit is not None:
         return explicit
-    local = Path(model).expanduser() / "config.json"
-    config_path = local if local.is_file() else Path(hf_hub_download(model, "config.json"))
-    model_type = json.loads(config_path.read_text()).get("model_type", "")
+    model_type = read_model_config(model).get("model_type", "")
     if model_type.startswith("muse"):
         return "muse_glimmer"
     return "mistral" if model_type.startswith(("mistral", "ministral")) else "hermes"

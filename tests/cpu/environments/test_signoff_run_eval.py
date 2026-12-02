@@ -37,6 +37,16 @@ def test_the_parser_comes_from_the_config_not_the_name(tmp_path):
     assert run_eval.resolve_parser(str(_checkpoint(tmp_path / "m", "mistral3")), None) == "mistral"
 
 
+def test_an_adapter_is_refused_with_the_merge_command(tmp_path):
+    adapter = tmp_path / "signoff-adapter"
+    adapter.mkdir()
+    (adapter / "adapter_config.json").write_text(
+        json.dumps({"base_model_name_or_path": "meta-models/Muse-Glimmer-30B"})
+    )
+    with pytest.raises(SystemExit, match="merge_peft_adapters.py --adapter_dir"):
+        run_eval.resolve_parser(str(adapter), None)
+
+
 def test_muse_serving_gets_the_engine_parsers_and_recipe_template_and_others_hermes():
     muse = run_eval.serve_args("/model", "owner/SignOff", 1, "muse_glimmer", "/opt/templates")
     assert muse[0] == "/model" and _flag(muse, "--served-model-name") == "owner/SignOff"
