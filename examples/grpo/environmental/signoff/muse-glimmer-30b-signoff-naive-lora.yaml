@@ -60,8 +60,11 @@ num_iterations: 1
 epsilon: 0.2
 scale_rewards: batch
 scale_rewards_std_floor: 0.05   # sparse pass/fail objective; keeps a near-uniform batch from amplifying noise
-per_device_train_batch_size: 2
-gradient_accumulation_steps: 32  # 64 episodes per step = 8 scenarios x 8 generations
+# One row per micro-batch: Halo forwards turn rows one per backbone call only at batch size 1 (else every row
+# costs the batch's padded width), and two padded rows ran a single H200 out of memory at smoke step 4.
+per_device_train_batch_size: 1
+gradient_accumulation_steps: 64  # 64 episodes per step = 8 scenarios x 8 generations
+max_train_row_tokens: 12288     # a turn row past this leaves the batch (sampling/rows_over_cap_frac)
 use_chunked_grpo_logprobs: true  # 202k-token vocabulary
 max_steps: 100           # compared with the main run's step-100 checkpoint, at equal training steps
 learning_rate: 1.0e-05

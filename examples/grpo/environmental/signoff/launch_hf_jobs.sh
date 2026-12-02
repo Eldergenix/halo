@@ -5,7 +5,7 @@
 #   HF_NAMESPACE=<user or org> examples/grpo/environmental/signoff/launch_hf_jobs.sh <run> [--run]
 #
 #   <run>   plumbing         Qwen3-4B, 16 steps            server rtx-pro-6000, trainer rtx-pro-6000   90 min
-#           glimmer-smoke    Muse-Glimmer-30B, 16 steps    server and trainer h200 (or TRAINER_FLAVOR) 90 min
+#           glimmer-smoke    Muse-Glimmer-30B, 16 steps    server and trainer h200 (or TRAINER_FLAVOR) 2 h
 #           ministral-smoke  Ministral-3-8B, 16 steps      server rtx-pro-6000, trainer rtx-pro-6000   60 min
 #           glimmer          Muse-Glimmer-30B main run     server and trainer h200 (or TRAINER_FLAVOR) 6.5 h
 #           naive            Muse-Glimmer-30B ablation     server and trainer h200 (or TRAINER_FLAVOR) 3.5 h
@@ -49,7 +49,7 @@ case "$RUN_NAME" in
     case "$RUN_NAME" in
       glimmer) CONFIG="$HERE/muse-glimmer-30b-signoff-lora.yaml" DEFAULT_TIMEOUT=390m NEEDS_WHITECIRCLE=1 ;;
       naive) CONFIG="$HERE/muse-glimmer-30b-signoff-naive-lora.yaml" DEFAULT_TIMEOUT=210m ;;
-      glimmer-smoke) CONFIG="$HERE/muse-glimmer-30b-signoff-smoke.yaml" DEFAULT_TIMEOUT=90m ;;
+      glimmer-smoke) CONFIG="$HERE/muse-glimmer-30b-signoff-smoke.yaml" DEFAULT_TIMEOUT=120m ;;  # ~6 min a step on h200 + startup
     esac
     SERVED="meta-models/Muse-Glimmer-30B"
     # The engine's own Muse parsers, and the chat template the trainer renders (from the mounted tree).
