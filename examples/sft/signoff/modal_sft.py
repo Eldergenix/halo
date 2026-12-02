@@ -34,6 +34,11 @@ app = modal.App("signoff-sft-glimmer")
 image = (
     modal.Image.from_registry("public.ecr.aws/whitecircle/halo:hopper-1.3.0")
     .entrypoint([])
+    .add_local_dir(_committed_tree(), "/signoff-code", copy=True)
+    .run_commands(
+        "rm -rf /workspace && cp -r /signoff-code /workspace && cd /workspace && uv pip install --system -e . --no-deps"
+    )
+    # After the build step: the volume behind HF_HOME and TMPDIR exists only at run time.
     .env(
         {
             "CUDA_DEVICE_MAX_CONNECTIONS": "1",
@@ -44,10 +49,6 @@ image = (
             "HALO_DATA_ROOT": "/mnt/halo",
             "HALO_IN_CONTAINER": "1",
         }
-    )
-    .add_local_dir(_committed_tree(), "/signoff-code", copy=True)
-    .run_commands(
-        "rm -rf /workspace && cp -r /signoff-code /workspace && cd /workspace && uv pip install --system -e . --no-deps"
     )
 )
 volume = modal.Volume.from_name("halo-runs", create_if_missing=True, version=2)

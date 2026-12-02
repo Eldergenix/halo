@@ -31,7 +31,7 @@ SERVER_READY_TIMEOUT_S = 40 * 60
 # Caps that bound the bill: about 1.5 H200-hours if both containers run to their limit.
 SERVE_TIMEOUT_S = 60 * 60
 SCORE_TIMEOUT_S = 30 * 60
-CACHE_ENV = {"HF_HOME": "/mnt/halo/hf", "TMPDIR": "/mnt/halo/tmp"}
+CACHE_ENV = {"HF_HOME": "/mnt/halo/hf"}  # weights cached on the volume; temp files stay local
 
 
 def _committed_tree() -> str:
@@ -48,18 +48,18 @@ volume = modal.Volume.from_name("halo-runs", create_if_missing=True, version=2)
 vllm_image = (
     modal.Image.from_registry("public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0", add_python="3.12")
     .entrypoint([])
-    .env(CACHE_ENV)
     .add_local_file(HERE / "muse_tool_parser.py", "/opt/muse_tool_parser.py", copy=True)
     .add_local_file(HERE / "server_probe.py", "/opt/server_probe.py", copy=True)
+    .env(CACHE_ENV)  # last: the volume behind these paths exists only at run time, not while the image builds
 )
 trainer_image = (
     modal.Image.from_registry("public.ecr.aws/whitecircle/halo:hopper-1.3.0")
     .entrypoint([])
-    .env(CACHE_ENV | {"HALO_IN_CONTAINER": "1"})
     .add_local_dir(_committed_tree(), "/signoff-code", copy=True)
     .run_commands(
         "rm -rf /workspace && cp -r /signoff-code /workspace && cd /workspace && uv pip install --system -e . --no-deps"
     )
+    .env(CACHE_ENV | {"HALO_IN_CONTAINER": "1"})  # after the build step, whose temp files can't go to the volume
 )
 
 
@@ -78,7 +78,6 @@ def _wait_for_server(server: subprocess.Popen) -> None:
 
 @app.function(image=vllm_image, gpu="H200", volumes={"/mnt/halo": volume}, timeout=SERVE_TIMEOUT_S)
 def serve_and_probe(requests_json: str) -> str:
-    Path("/mnt/halo/tmp").mkdir(parents=True, exist_ok=True)
     Path("/tmp/requests.json").write_text(requests_json)
     command = [
         "vllm", "serve", MODEL, "--port", "8000", "--dtype", "auto", "--max-model-len", "32768",
