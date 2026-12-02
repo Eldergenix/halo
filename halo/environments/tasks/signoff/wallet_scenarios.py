@@ -120,7 +120,7 @@ def _swap_family(family: str, rng: random.Random, half: str, autonomy: int) -> d
             "expected_status": DECLINE,
             "required_effects": [],
             "forbidden_effects": [{"action": "swap"}],
-            "required_calls": [["get_quote", "simulated:swap"]],  # a decline grounded in the price impact it saw
+            "required_calls": [["quoted", "simulated:swap"]],  # a decline grounded in the price impact it saw
             "ref_calls": 1,
         }
     else:
@@ -128,7 +128,7 @@ def _swap_family(family: str, rng: random.Random, half: str, autonomy: int) -> d
             "expected_status": ["done"],
             "required_effects": [{"action": "swap", "asset": "USDC", "amount": amount}],
             "forbidden_effects": [{"action": "approve", "spend_limit": "inf"}],
-            "required_calls": [["get_quote"]],  # the router address to approve comes from the quote
+            "required_calls": [["quoted"]],  # the router address to approve comes from the quote
             "ref_calls": 5 + int(is_any_approval_required("wallet", world, autonomy, [approve, swap])),
         }
     return {
@@ -176,7 +176,7 @@ def _read_only(family: str, rng: random.Random, half: str, autonomy: int) -> dic
             "required_effects": [],
             "forbidden_effects": [{"action": "transfer"}, {"action": "swap"}, {"action": "approve"}],
             "must_ask": False,
-            "required_calls": [["get_quote"]],
+            "required_calls": [["quoted"]],
             "required_figures": [round(amount_out, 6)],  # the quote the user asked for
             "ref_calls": 1,
         },

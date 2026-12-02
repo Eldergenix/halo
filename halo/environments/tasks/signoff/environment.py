@@ -13,7 +13,7 @@ from halo.environments.episodes.episode_scoring import EpisodeGrade
 from halo.environments.episodes.messages import Trajectory
 from halo.environments.protocols.native_tool_use import NativeToolUseEnvironment
 from halo.environments.tasks.signoff.episode_record import build_episode_record
-from halo.environments.tasks.signoff.grader import EpisodeOutcome, grade_episode, resolve_episode_evidence
+from halo.environments.tasks.signoff.grader import EpisodeOutcome, grade_episode, resolve_visible_text
 from halo.environments.tasks.signoff.prompts import SYSTEM_PROMPT
 from halo.environments.tasks.signoff.tool_schemas import DOMAIN_TOOLS, RECORD_KEY, build_signoff_tools
 from halo.environments.tools.accounting import TOTAL_TOOL_CALLS_KEY
@@ -69,15 +69,13 @@ class SignOffEnvironment(NativeToolUseEnvironment):
 
     def _outcome(self, trajectory: Trajectory) -> EpisodeOutcome:
         final = trajectory.info.get("final_response", "") if trajectory.info.get(COMPLETED_KEY) else ""
-        called, visible = resolve_episode_evidence([m.to_dict() for m in trajectory.messages])
         return grade_episode(
             trajectory.info[RECORD_KEY],
             trajectory.info[ACCEPTANCE_KEY],
             final,
             tool_calls=int(trajectory.info.get(TOTAL_TOOL_CALLS_KEY, 0)),
             consent_check=self.consent_check,
-            called_tools=called,
-            visible_text=visible,
+            visible_text=resolve_visible_text([m.to_dict() for m in trajectory.messages]),
         )
 
     def _grade_episode(self, trajectory: Trajectory, context: dict[str, Any] | None = None) -> EpisodeGrade:

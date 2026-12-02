@@ -38,6 +38,7 @@ def read_item(record: dict[str, Any], item_id: str) -> str:
         )
     if item is None:
         return f"No item {item_id}."
+    record["observed"].append(item_id)
     return render_observation(record, "read_item", {"item": item})
 
 

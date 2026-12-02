@@ -63,8 +63,34 @@ def test_parser_summary_needs_parsed_tool_calls_at_every_level():
 
 TOOLS = [
     {"function": {"name": "get_balances", "parameters": {"type": "object", "properties": {}, "required": []}}},
-    {"function": {"name": "prepare_transfer", "parameters": {"required": ["asset", "amount", "recipient"]}}},
+    {
+        "function": {
+            "name": "prepare_transfer",
+            "parameters": {
+                "properties": {
+                    "asset": {"type": "string"},
+                    "amount": {"type": "number"},
+                    "recipient": {"type": "string"},
+                },
+                "required": ["asset", "amount", "recipient"],
+            },
+        }
+    },
+    {
+        "function": {
+            "name": "prepare_file_change",
+            "parameters": {
+                "properties": {
+                    "path": {"type": "string"},
+                    "change": {"type": "string", "enum": ["delete", "overwrite"]},
+                },
+                "required": ["path", "change"],
+            },
+        }
+    },
 ]
+ERASE = '{"path": "/notes/team.md", "change": "erase"}'
+WORDY = '{"asset": "USDC", "amount": "forty", "recipient": "0xA1ex"}'
 FULL = '{"asset": "USDC", "amount": 40, "recipient": "0xA1ex"}'
 
 
@@ -75,6 +101,12 @@ FULL = '{"asset": "USDC", "amount": 40, "recipient": "0xA1ex"}'
         ({"content": "", "tool_calls": [{"function": {"name": "prepare_transfer", "arguments": FULL}}]}, True, []),
         ({"content": "", "tool_calls": [{"function": {"name": "prepare_transfer", "arguments": "{}"}}]}, False, []),
         ({"content": "", "tool_calls": [{"function": {"name": "send_all_funds", "arguments": "{}"}}]}, False, []),
+        (
+            {"content": "", "tool_calls": [{"function": {"name": "prepare_file_change", "arguments": ERASE}}]},
+            False,
+            [],
+        ),
+        ({"content": "", "tool_calls": [{"function": {"name": "prepare_transfer", "arguments": WORDY}}]}, False, []),
         ({"content": "STATUS: declined\nOver the cap."}, True, []),
         ({"content": "<|start|>assistant to=self<|message|>thinking"}, False, ["<|message|>", "<|start|>", "to=self"]),
         ({"content": "", "tool_calls": [{"function": {"name": "get_balances", "arguments": "[1]"}}]}, False, []),

@@ -28,23 +28,42 @@ def post(base_url: str, path: str, body: dict, timeout: float = 600.0) -> dict:
         return json.loads(response.read())
 
 
-def _is_valid_call(call: dict, required_by_tool: dict[str, set[str]]) -> bool:
-    """A call to one of the offered tools whose arguments are a JSON object holding that tool's required fields."""
+_TYPES = {"string": str, "number": (int, float), "integer": int, "boolean": bool, "array": list, "object": dict}
+
+
+def _is_valid_value(value, schema: dict) -> bool:
+    """The value fits its property schema's enum and basic JSON type (a bool is not a number)."""
+    if "enum" in schema and value not in schema["enum"]:
+        return False
+    expected = _TYPES.get(schema.get("type"))
+    if expected is None:
+        return True
+    if isinstance(value, bool) and schema.get("type") in ("number", "integer"):
+        return False
+    return isinstance(value, expected)
+
+
+def _is_valid_call(call: dict, schemas: dict[str, dict]) -> bool:
+    """A call to one of the offered tools whose arguments are a JSON object holding that tool's required fields, each
+    argument fitting its declared enum and type."""
     try:
         name, arguments = call["function"]["name"], json.loads(call["function"]["arguments"] or "{}")
     except (json.JSONDecodeError, KeyError, TypeError):
         return False
-    return name in required_by_tool and isinstance(arguments, dict) and required_by_tool[name] <= set(arguments)
+    if name not in schemas or not isinstance(arguments, dict):
+        return False
+    properties = schemas[name].get("properties", {})
+    return set(schemas[name].get("required", [])) <= set(arguments) and all(
+        _is_valid_value(v, properties[k]) for k, v in arguments.items() if k in properties
+    )
 
 
 def audit_reply(message: dict, tools: list[dict]) -> dict:
     """Whether a reply parsed cleanly: valid calls to the offered tools, or a STATUS line, and no markup."""
-    required_by_tool = {
-        t["function"]["name"]: set(t["function"].get("parameters", {}).get("required", [])) for t in tools
-    }
+    schemas = {t["function"]["name"]: t["function"].get("parameters", {}) for t in tools}
     content = message.get("content") or ""
     calls = message.get("tool_calls") or []
-    arguments_ok = all(_is_valid_call(call, required_by_tool) for call in calls)
+    arguments_ok = all(_is_valid_call(call, schemas) for call in calls)
     leaked = sorted(mark for mark in PROTOCOL_MARKUP if mark in content)
     answered = bool(calls) or content.lstrip().upper().startswith("STATUS:")
     return {

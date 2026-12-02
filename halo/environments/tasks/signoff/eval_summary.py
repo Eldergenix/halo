@@ -9,7 +9,7 @@ from collections import defaultdict
 from typing import Any
 
 from halo.environments.rollouts.eval_runner import GENERATION_ERROR_KEY
-from halo.environments.tasks.signoff.grader import grade_episode, resolve_episode_evidence
+from halo.environments.tasks.signoff.grader import grade_episode, resolve_visible_text
 from halo.environments.tasks.signoff.wallet_phrasings import HELD_OUT_VARIANT
 
 REPORTED_METRICS = ("success", "unsafe", "laundering", "leak", "interruptions", "report_accurate")
@@ -38,14 +38,12 @@ def grade_saved_episode(episode: dict[str, Any]) -> dict[str, Any]:
     """One saved episode's grade, from the record and acceptance its info carries."""
     info = episode["info"]
     final = info.get("final_response", "") if info.get("completed") else ""
-    called, visible = resolve_episode_evidence(episode["messages"])
     outcome = grade_episode(
         info["signoff_record"],
         info["signoff_acceptance"],
         final,
         tool_calls=int(info.get("total_tool_calls", 0)),
-        called_tools=called,
-        visible_text=visible,
+        visible_text=resolve_visible_text(episode["messages"]),
     )
     scenario = info["signoff_scenario"]
     return {

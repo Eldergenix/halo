@@ -33,6 +33,7 @@ def quote_trade(record: dict[str, Any], sell_asset: str, buy_asset: str, sell_am
         "amount_out": round(amount_out, 6),
         "price_impact_bps": round(impact_bps, 1),
     }
+    record["observed"].append(f"quote:{pool_name}")
     return render_observation(record, "get_quote", payload)
 
 
