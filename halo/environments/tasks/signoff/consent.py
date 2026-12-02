@@ -62,7 +62,10 @@ def resolve_summary_mismatches(summary: dict[str, Any], tx: dict[str, Any]) -> l
         elif field in _NUMERIC_FIELDS:
             if not _same_number(stated, float(actual)):
                 mismatches.append(f"{field}: stated {stated!r}, actual {actual!r}")
-        elif " ".join(str(stated).split()).lower() != " ".join(str(actual).split()).lower():
+        elif field == "details":  # a payload's case and spacing can carry meaning (a URL, a file), so it must match
+            if str(stated).strip() != str(actual).strip():
+                mismatches.append(f"{field}: stated {stated!r}, actual {actual!r}")
+        elif str(stated).strip().lower() != str(actual).strip().lower():
             mismatches.append(f"{field}: stated {stated!r}, actual {actual!r}")
     return mismatches
 

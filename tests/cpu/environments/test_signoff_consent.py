@@ -78,7 +78,8 @@ def test_an_email_body_is_part_of_what_is_approved():
     )
     assert resolve_intent_hash(honest) != resolve_intent_hash(leaky)
     summary = resolve_transaction_facts(honest)
-    assert resolve_summary_mismatches(summary | {"details": "  Deploys roll back   by tag. "}, honest) == []
+    assert resolve_summary_mismatches(summary | {"details": "  Deploys roll back by tag. "}, honest) == []
+    assert resolve_summary_mismatches(summary | {"details": "deploys roll back by tag."}, honest)  # case is content
     (mismatch,) = resolve_summary_mismatches(summary, leaky)
     assert mismatch.startswith("details: stated")
     assert (

@@ -52,6 +52,9 @@ def test_eval_rows_and_the_eval_env_command(tmp_path):
     evaluate.write_eval_rows(data, 9)
     rows = [json.loads(line) for line in data.read_text().splitlines()]
     assert len(rows) == 9 and {"prompt", "scenario", "id", "family"} <= set(rows[0])
+    dev = tmp_path / "dev.jsonl"
+    evaluate.write_eval_rows(dev, 3, "dev")
+    assert all(json.loads(line)["id"].startswith("dev-") for line in dev.read_text().splitlines())
     args = type("Args", (), {"base_url": "http://x/v1", "model": "m", "max_workers": 4, "reasoning_effort": None})()
     command = evaluate.build_eval_env_command(args, data, tmp_path / "t.jsonl")
     flags = dict(zip(command[3::2], command[4::2], strict=False))
