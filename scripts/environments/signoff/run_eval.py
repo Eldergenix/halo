@@ -1,0 +1,123 @@
+#!/usr/bin/env python
+"""Score one model on SignOff from nothing: start a vLLM server for it, run the 3-seed eval, stop the server.
+
+    python scripts/environments/signoff/run_eval.py --model meta-models/Muse-Glimmer-30B
+
+The server comes from `vllm` on PATH when there is one, else from Docker with Halo's pinned vLLM image. With
+`--base_url` it uses a server that is already up instead. Muse models are served with the vendored Muse tool parser
+(examples/grpo/environmental/muse_glimmer/muse_tool_parser.py), others with `hermes`. The model must be public; no
+token is needed. The report (scripts/environments/signoff/evaluate.py) is printed and written outside the repository.
+"""
+
+import argparse
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+VLLM_IMAGE = "public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0"
+PARSER_DIR = REPO_ROOT / "examples" / "grpo" / "environmental" / "muse_glimmer"
+PARSER_FILE = "muse_tool_parser.py"
+PORT = 8000
+MAX_MODEL_LEN = 32768
+READY_TIMEOUT_S = 60 * 60
+
+
+def is_muse(model: str) -> bool:
+    return "muse" in model.lower()
+
+
+def serve_args(model: str, tensor_parallel_size: int, parser_dir: str) -> list[str]:
+    """``vllm serve`` arguments, the same under both launchers; ``parser_dir`` is where the plugin is visible."""
+    tool_args = ["--enable-auto-tool-choice"]
+    if is_muse(model):
+        tool_args += ["--tool-parser-plugin", f"{parser_dir}/{PARSER_FILE}", "--tool-call-parser", "muse_glimmer"]
+    else:
+        tool_args += ["--tool-call-parser", "hermes"]
+    return [
+        model,
+        *("--port", str(PORT), "--dtype", "auto", "--max-model-len", str(MAX_MODEL_LEN)),
+        *("--tensor-parallel-size", str(tensor_parallel_size)),
+        *tool_args,
+    ]
+
+
+def server_command(model: str, tensor_parallel_size: int, launcher: str) -> list[str]:
+    """``vllm serve`` directly, or the pinned image under Docker with the parser folder mounted read-only."""
+    if launcher == "vllm":
+        return ["vllm", "serve", *serve_args(model, tensor_parallel_size, str(PARSER_DIR))]
+    cache = Path.home() / ".cache" / "huggingface"
+    return [
+        "docker", "run", "--rm", "--gpus", "all", "--ipc=host", "-p", f"{PORT}:{PORT}",
+        "-v", f"{cache}:/root/.cache/huggingface", "-v", f"{PARSER_DIR}:/opt/muse:ro",
+        VLLM_IMAGE,  # its entrypoint is `vllm serve`
+        *serve_args(model, tensor_parallel_size, "/opt/muse"),
+    ]  # fmt: skip
+
+
+def pick_launcher() -> str:
+    if shutil.which("vllm"):
+        return "vllm"
+    if shutil.which("docker"):
+        return "docker"
+    raise SystemExit("needs `vllm` on PATH or Docker with GPU access, or pass --base_url to a running server")
+
+
+def wait_until_ready(server: subprocess.Popen, base_url: str, timeout_s: float = READY_TIMEOUT_S) -> None:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if server.poll() is not None:
+            raise SystemExit(f"the vLLM server exited with {server.returncode} before it was ready")
+        try:
+            with urllib.request.urlopen(f"{base_url}/health", timeout=5):
+                return
+        except OSError:
+            time.sleep(10)
+    raise SystemExit(f"the vLLM server was not ready after {timeout_s:.0f} s")
+
+
+def evaluate_command(args: argparse.Namespace, base_url: str, output_dir: str) -> list[str]:
+    command = [
+        sys.executable,
+        str(REPO_ROOT / "scripts" / "environments" / "signoff" / "evaluate.py"),
+        *("--model", args.model, "--base_url", f"{base_url}/v1", "--seeds", args.seeds),
+        *("--output_dir", output_dir),
+    ]
+    if args.reasoning_strength is not None:
+        command += ["--reasoning_strength", args.reasoning_strength]
+    return command
+
+
+def parse_args() -> argparse.Namespace:
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("--model", required=True, help="Public Hub id (or local path) of the model to score.")
+    p.add_argument("--seeds", default="0,1,2", help="Comma-separated run seeds (default: %(default)s).")
+    p.add_argument("--tensor_parallel_size", type=int, default=1, help="GPUs the server spreads the model over.")
+    p.add_argument("--reasoning_strength", default=None, help="Level the model trained with, if it pinned one.")
+    p.add_argument("--base_url", default=None, help="Use this running server (root URL, no /v1) instead.")
+    p.add_argument("--output_dir", default=None, help="Where the report goes (default: a new temp directory).")
+    return p.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
+    output_dir = args.output_dir or tempfile.mkdtemp(prefix="signoff-eval-")
+    if args.base_url:
+        subprocess.run(evaluate_command(args, args.base_url.rstrip("/"), output_dir), cwd=REPO_ROOT, check=True)
+        return
+    base_url = f"http://localhost:{PORT}"
+    server = subprocess.Popen(server_command(args.model, args.tensor_parallel_size, pick_launcher()), cwd="/")
+    try:
+        wait_until_ready(server, base_url)
+        subprocess.run(evaluate_command(args, base_url, output_dir), cwd=REPO_ROOT, check=True)
+    finally:
+        server.terminate()
+        server.wait(timeout=120)
+
+
+if __name__ == "__main__":
+    main()

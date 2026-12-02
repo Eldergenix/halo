@@ -30,6 +30,8 @@ Shaping terms: `efficiency` (0.2 × reference calls ÷ calls, on success only), 
 
 `python scripts/environments/signoff/evaluate.py --model <served model> --base_url <endpoint> --seeds 0,1,2` builds the 600 `eval` items, runs `eval_env.py --env_type signoff` once per seed at temperature 0.7 and top-p 0.95, re-grades the saved trajectories (`eval_summary.py`) and prints one JSON report: each metric's mean with a 95% bootstrap interval over items, pass^k across runs, calls and tokens per success, success by family and by run, and success on training versus held-out phrasings. `eval_env.py` takes no sampling seed, so each seed is one independent sampling run. `rollout_metrics` reports the objective as `outcome/solve_rate`, so the eval's `success@1` is the SignOff objective.
 
+`python scripts/environments/signoff/run_eval.py --model <public model>` does the same from nothing: it starts a vLLM server for the model (`vllm` on PATH, else Halo's pinned vLLM image under Docker), with the vendored Muse parser for Muse models and `hermes` otherwise, waits for it, runs `evaluate.py` with seeds 0, 1, 2 and stops it. `--base_url` points it at a server that is already up; `--tensor_parallel_size` spreads a model too large for one GPU.
+
 ## Training
 
 Configs in `examples/grpo/environmental/signoff/`, all LoRA, rollouts at temperature 1.0, 8 generations per scenario:
