@@ -17,7 +17,7 @@ import tempfile
 from pathlib import Path
 
 from halo.environments.tasks.signoff.environment import env_kwargs_args
-from halo.environments.tasks.signoff.eval_summary import grade_saved_episode, summarize_runs
+from halo.environments.tasks.signoff.eval_summary import grade_saved_episode, read_saved_episodes, summarize_runs
 from halo.environments.tasks.signoff.generator import build_scenarios, to_dataset_row
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -69,9 +69,7 @@ def build_eval_env_command(args: argparse.Namespace, data_path: Path, trajectory
 
 
 def read_graded_episodes(trajectory_path: Path) -> list[dict]:
-    with trajectory_path.open() as fh:
-        records = [json.loads(line) for line in fh]
-    return [grade_saved_episode(r) for r in records if r.get("type") == "episode" and r.get("trajectory")]
+    return [grade_saved_episode(r) for r in read_saved_episodes(str(trajectory_path))]
 
 
 def parse_args() -> argparse.Namespace:

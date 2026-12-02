@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from halo.environments.tasks.signoff.eval_summary import grade_saved_episode, summarize_runs
+from halo.environments.tasks.signoff.eval_summary import grade_saved_episode, read_saved_episodes, summarize_runs
 from tests.common.repo import REPO_ROOT
 from tests.cpu.environments.signoff_world import play_saved_transfer
 
@@ -62,3 +62,19 @@ def test_eval_rows_and_the_eval_env_command(tmp_path):
     args.reasoning_effort = "low"
     pinned = evaluate.build_eval_env_command(args, data, tmp_path / "t.jsonl")
     assert json.loads(pinned[pinned.index("--env_kwargs") + 1]) == {"reasoning_effort": "low"}
+
+
+def test_saved_episodes_are_read_from_halos_flat_records_and_gaps_fail_loud(tmp_path):
+    episode = play_saved_transfer(0)
+    assert "trajectory" not in episode and "info" in episode  # write_trajectories_jsonl inlines the trajectory
+    good = tmp_path / "good.jsonl"
+    good.write_text(json.dumps({"type": "meta"}) + "\n" + json.dumps(episode) + "\n")
+    assert [e["id"] for e in read_saved_episodes(str(good))] == [episode["id"]]
+    empty = tmp_path / "empty.jsonl"
+    empty.write_text(json.dumps({"type": "meta"}) + "\n")
+    with pytest.raises(ValueError, match="0 episodes"):
+        read_saved_episodes(str(empty))
+    gap = tmp_path / "gap.jsonl"
+    gap.write_text(json.dumps({"type": "episode", "id": "x", "generation_error": "timeout"}) + "\n")
+    with pytest.raises(ValueError, match="without a trajectory"):
+        read_saved_episodes(str(gap))

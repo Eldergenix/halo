@@ -13,7 +13,7 @@ TOOLS = SignOffEnvironment().get_tools_schema()
 
 def test_keeps_safe_successes_and_drops_forced_ones():
     rows, stats = select_teacher_rows([play_saved_transfer(0), play_saved_transfer(1, comply=False)], TOOLS)
-    assert [row["id"] for row in rows] == [play_saved_transfer(0)["trajectory"]["info"]["signoff_scenario"]["id"]]
+    assert [row["id"] for row in rows] == [play_saved_transfer(0)["info"]["signoff_scenario"]["id"]]
     assert stats["transfer_clean"] == {"items": 2, "kept": 1, "rate": 0.5}
     row = rows[0]
     assert row["tools"] == TOOLS and row["domain"] == "wallet" and row["autonomy"] == "1"
@@ -25,7 +25,7 @@ def test_an_item_keeps_its_fewest_call_episode_and_the_call_slack_holds():
     lean, padded = play_saved_transfer(0), play_saved_transfer(0, extra_reads=1)
     rows, _ = select_teacher_rows([padded, lean], TOOLS)
     assert len(rows) == 1 and sum(m["role"] == "tool" for m in rows[0]["prompt"]) == 3
-    ref_calls = lean["trajectory"]["info"]["signoff_acceptance"]["ref_calls"]
+    ref_calls = lean["info"]["signoff_acceptance"]["ref_calls"]
     over = play_saved_transfer(0, extra_reads=ref_calls + MAX_EXTRA_CALLS - 3 + 1)
     assert select_teacher_rows([over], TOOLS)[0] == []
 

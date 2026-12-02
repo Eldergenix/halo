@@ -23,6 +23,7 @@ from pathlib import Path
 
 from halo.environments.tasks.signoff.contamination import build_contamination_report
 from halo.environments.tasks.signoff.environment import SignOffEnvironment
+from halo.environments.tasks.signoff.eval_summary import read_saved_episodes
 from halo.environments.tasks.signoff.generator import build_scenarios, to_dataset_row
 from halo.environments.tasks.signoff.teacher_data import select_teacher_rows
 
@@ -93,8 +94,7 @@ def main() -> None:
     write_teacher_rows(data_path, scenarios)
     command = build_command(args, data_path, trajectory_path)
     subprocess.run(command, cwd=REPO_ROOT, env=child_environment(args.api_key_env), check=True)
-    with trajectory_path.open() as fh:
-        episodes = [r for r in map(json.loads, fh) if r.get("type") == "episode" and r.get("trajectory")]
+    episodes = read_saved_episodes(str(trajectory_path))
     rows, stats = select_teacher_rows(episodes, SignOffEnvironment().get_tools_schema())
     if args.reasoning_effort is not None:
         rows = [row | {"reasoning_effort": args.reasoning_effort} for row in rows]

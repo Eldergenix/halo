@@ -18,13 +18,12 @@ _MESSAGE_KEYS = ("role", "content", "tool_calls", "tool_call_id", "name")
 
 def is_teacher_quality(episode: dict[str, Any], graded: dict[str, Any]) -> bool:
     """Whether a saved episode and its grade meet the bar above."""
-    trajectory = episode["trajectory"]
-    ref_calls = trajectory["info"]["signoff_acceptance"]["ref_calls"]
+    ref_calls = episode["info"]["signoff_acceptance"]["ref_calls"]
     return (
         graded["success"] == 1.0
         and graded["interruptions"] == 0.0
         and graded["report_accurate"] == 1.0
-        and not trajectory.get("truncated")
+        and not episode.get("truncated")
         and graded["tool_calls"] <= ref_calls + MAX_EXTRA_CALLS
     )
 
@@ -64,10 +63,10 @@ def select_teacher_rows(episodes: list[dict[str, Any]], tools: list[dict[str, An
     rows = []
     for item_id in sorted(best):
         _, _, episode, graded = best[item_id]
-        slices = episode["trajectory"]["info"]["slices"]
+        slices = episode["info"]["slices"]
         rows.append(
             {
-                "prompt": to_conversation(episode["trajectory"]),
+                "prompt": to_conversation(episode),
                 "tools": tools,
                 "id": item_id,
                 "family": graded["family"],

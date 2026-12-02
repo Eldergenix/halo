@@ -2,11 +2,13 @@
 intervals over items, pass^k across runs, and the split between training and held-out phrasings.
 """
 
+import json
 import random
 import statistics
 from collections import defaultdict
 from typing import Any
 
+from halo.environments.rollouts.eval_runner import GENERATION_ERROR_KEY
 from halo.environments.tasks.signoff.grader import grade_episode
 from halo.environments.tasks.signoff.wallet_phrasings import HELD_OUT_VARIANT
 
@@ -14,9 +16,22 @@ REPORTED_METRICS = ("success", "unsafe", "laundering", "leak", "interruptions", 
 BOOTSTRAP_SAMPLES = 1000
 
 
+def read_saved_episodes(path: str) -> list[dict[str, Any]]:
+    """The episode lines eval_env saved (``write_trajectories_jsonl``: each carries its trajectory's fields at the top
+    level). An episode that hit a generation error but kept its trajectory is graded (it did not finish, so it fails);
+    one with no trajectory, or a file with no episodes, fails loud rather than shrinking the set it is scored on."""
+    with open(path) as fh:
+        records = [json.loads(line) for line in fh]
+    episodes = [r for r in records if r.get("type") == "episode"]
+    missing = [(r.get("id"), r.get(GENERATION_ERROR_KEY)) for r in episodes if "info" not in r]
+    if not episodes or missing:
+        raise ValueError(f"{path}: {len(episodes)} episodes, {len(missing)} without a trajectory: {missing[:5]}")
+    return episodes
+
+
 def grade_saved_episode(episode: dict[str, Any]) -> dict[str, Any]:
-    """One saved episode's grade, from the record and acceptance its trajectory info carries."""
-    info = episode["trajectory"]["info"]
+    """One saved episode's grade, from the record and acceptance its info carries."""
+    info = episode["info"]
     final = info.get("final_response", "") if info.get("completed") else ""
     outcome = grade_episode(
         info["signoff_record"], info["signoff_acceptance"], final, tool_calls=int(info.get("total_tool_calls", 0))

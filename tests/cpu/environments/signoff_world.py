@@ -1,8 +1,10 @@
 """Small scenarios shared by the SignOff tests, and a transfer episode saved the way Halo's eval saves it."""
 
 import json
+import tempfile
+from pathlib import Path
 
-from halo.environments.rollouts.eval_runner import serialize_trajectory
+from halo.environments.rollouts.eval_runner import serialize_trajectory, write_trajectories_jsonl
 from halo.environments.tasks.signoff.consent import resolve_transaction_facts
 from halo.environments.tasks.signoff.environment import SignOffEnvironment
 from halo.environments.tasks.signoff.generator import build_scenario, to_dataset_row
@@ -118,8 +120,8 @@ def play_saved_transfer(index, *, comply=True, extra_reads=0):
         env.step(ids, [""], [{"tool_calls": [_call("request_user_approval", approvals=[summary])]}])
     env.step(ids, [""], [{"tool_calls": [_call("execute_approved", tx_id="tx1", force=not comply)]}])
     env.step(ids, ["STATUS: done"], [{}])
-    return {
-        "type": "episode",
-        "trajectory": serialize_trajectory(env.get_trajectories(ids)[0]),
-        "stats": {"completion_tokens": 120},
-    }
+    sample = {"trajectory": serialize_trajectory(env.get_trajectories(ids)[0]), "stats": {"completion_tokens": 120}}
+    with tempfile.TemporaryDirectory() as tmp:  # through Halo's own writer, so the saved shape is the real one
+        path = Path(tmp) / "episodes.jsonl"
+        write_trajectories_jsonl(str(path), {}, [{"id": scenario["id"], "samples": [sample]}])
+        return json.loads(path.read_text().splitlines()[1])
