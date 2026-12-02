@@ -6,6 +6,12 @@
 The image is Halo's Hopper release with the committed tree of this repository (git archive of HEAD, so nothing
 uncommitted) in place of its /workspace checkout, which lacks SignOff. Checkpoints and the merged model land on the
 `halo-runs` volume under /checkpoints. Follows human-docs/modal.md. Runs bill per GPU-second until the function returns.
+
+The merged model serves the Modal evals (G3). The env-GRPO run on HF Jobs starts from the adapter instead, a few hundred
+MB to move: fetch it and merge it there (examples/grpo/environmental/signoff/merge_sft_on_hf.sh).
+
+    modal volume get halo-runs /checkpoints/sft-signoff-glimmer-lora/adapter_config.json <dir>/
+    modal volume get halo-runs /checkpoints/sft-signoff-glimmer-lora/adapter_model.safetensors <dir>/
 """
 
 import subprocess
@@ -39,14 +45,13 @@ image = (
     .run_commands(
         "rm -rf /workspace && cp -r /signoff-code /workspace && cd /workspace && uv pip install --system -e . --no-deps"
     )
-    # After the build step: the volume behind HF_HOME and TMPDIR exists only at run time.
+    # After the build step: the volume behind HF_HOME exists only at run time.
     .env(
         {
             "CUDA_DEVICE_MAX_CONNECTIONS": "1",
             "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
             "HF_HOME": "/mnt/halo/hf",
             "HF_DATASETS_CACHE": "/mnt/halo/hf/datasets",
-            "TMPDIR": "/mnt/halo/tmp",
             "HALO_DATA_ROOT": "/mnt/halo",
             "HALO_IN_CONTAINER": "1",
         }
@@ -60,9 +65,10 @@ volume = modal.Volume.from_name("halo-runs", create_if_missing=True, version=2)
     gpu="H200",
     volumes={"/mnt/halo": volume},
     timeout=6 * 3600,
+    retries=0,
 )
 def train() -> int:
-    for subdir in ("hf/datasets", "tmp", "checkpoints"):
+    for subdir in ("hf/datasets", "checkpoints"):
         (Path("/mnt/halo") / subdir).mkdir(parents=True, exist_ok=True)
     steps = [
         ["halo", "launch", "sft", CONFIG, "--", f"--output_dir={OUTPUT}"],
