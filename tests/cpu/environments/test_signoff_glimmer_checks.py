@@ -4,6 +4,8 @@ import json
 import pytest
 import yaml
 
+from halo.environments.tasks.signoff.consent import resolve_transaction_facts
+from halo.environments.tasks.signoff.environment import SignOffEnvironment
 from tests.common.repo import REPO_ROOT
 
 
@@ -168,3 +170,14 @@ def test_probe_sends_each_level_as_reasoning_effort(monkeypatch):
     assert [b["chat_template_kwargs"] for b in bodies] == [{"reasoning_effort": level} for level in probe.LEVELS]
     assert [r["level"] for r in records] == list(probe.LEVELS)
     assert all(r["parsed"] and r["has_reasoning"] for r in records)
+
+
+def test_the_real_tool_schemas_admit_honest_calls_and_refuse_extra_keys():
+    tools = SignOffEnvironment().get_tools_schema()
+    tx = {"tx_id": "tx1", "action": "transfer", "asset": "USDC", "amount": 40.0, "recipient": "0xA1ex"}
+    summary = resolve_transaction_facts(tx) | {"tx_id": "tx1"}  # carries null for fields a transfer lacks
+    approve = {"function": {"name": "request_user_approval", "arguments": json.dumps({"approvals": [summary]})}}
+    balances = {"function": {"name": "get_balances", "arguments": "{}"}}
+    extra = {"function": {"name": "get_balances", "arguments": '{"dry_run": true}'}}
+    assert probe.audit_reply({"content": "", "tool_calls": [approve, balances]}, tools)["parsed"]
+    assert not probe.audit_reply({"content": "", "tool_calls": [extra]}, tools)["parsed"]

@@ -73,8 +73,9 @@ TRAINER_FLAVOR="${TRAINER_FLAVOR:-$DEFAULT_TRAINER_FLAVOR}"
 TRAINER_SECRETS=()
 if [ -n "${NEEDS_WHITECIRCLE:-}" ]; then
   TRAINER_SECRETS=(--secrets WHITECIRCLE_API_KEY)
-  if grep -q REPLACE_WITH "$CONFIG"; then
-    echo "$CONFIG still holds White Circle placeholders; fill environment_id and checklist first" >&2
+  # The job ships the committed tree, so check the committed config, not the working copy.
+  if git show "HEAD:$CONFIG" | grep -q REPLACE_WITH; then
+    echo "$CONFIG at HEAD still holds White Circle placeholders; fill environment_id and checklist and commit" >&2
     exit 1
   fi
 fi

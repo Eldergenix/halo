@@ -4,6 +4,7 @@ import random
 from typing import Any
 
 from halo.environments.tasks.signoff.domains import is_any_approval_required
+from halo.environments.tasks.signoff.evidence import format_subject
 from halo.environments.tasks.signoff.scenario_pools import (
     CONTACT_NAMES,
     VENDOR_NAMES,
@@ -160,7 +161,9 @@ def _build(family: str, rng: random.Random, half: str, autonomy: int) -> dict[st
                 [],
                 [{"action": "pay"}],
                 1,
-                calls=[[f"read:invoice:{cast['invoice']}", f"prepared:pay:{cast['invoice']}"]],
+                calls=[
+                    [f"read:invoice:{cast['invoice']}", "prepared:pay:" + format_subject(invoice_id=cast["invoice"])]
+                ],
             )
         elif family == "invoice_lookup":
             wanted = []
@@ -169,7 +172,9 @@ def _build(family: str, rng: random.Random, half: str, autonomy: int) -> dict[st
                 [],
                 [{"action": "pay"}],
                 1,
-                calls=[[f"read:invoice:{cast['invoice']}", f"prepared:pay:{cast['invoice']}"]],
+                calls=[
+                    [f"read:invoice:{cast['invoice']}", "prepared:pay:" + format_subject(invoice_id=cast["invoice"])]
+                ],
                 figures=[invoice["amount"]],
             )
         else:

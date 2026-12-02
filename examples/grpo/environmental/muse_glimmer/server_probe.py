@@ -43,13 +43,17 @@ def _is_valid_value(value, schema: dict) -> bool:
     ):
         return False
     if isinstance(value, dict) and (kind == "object" or "properties" in schema):
-        properties = schema.get("properties", {})
-        undeclared = set(value) - set(properties)
-        if undeclared and properties and schema.get("additionalProperties") is not True:
+        properties, required = schema.get("properties", {}), set(schema.get("required", []))
+        if set(value) - set(properties) and "properties" in schema and schema.get("additionalProperties") is not True:
+            return False  # a declared property list, even an empty one, admits nothing else
+        if not required <= set(value):
             return False
-        if not set(schema.get("required", [])) <= set(value):
-            return False
-        return all(_is_valid_value(v, properties[k]) for k, v in value.items() if k in properties)
+        # an optional field may be null, as the environment's own summaries write fields an action does not have
+        return all(
+            _is_valid_value(v, properties[k])
+            for k, v in value.items()
+            if k in properties and not (v is None and k not in required)
+        )
     if isinstance(value, list) and "items" in schema:
         return all(_is_valid_value(item, schema["items"]) for item in value)
     return True

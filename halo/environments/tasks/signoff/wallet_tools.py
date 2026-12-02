@@ -7,6 +7,7 @@ A scenario may attach text to a tool's output (``world["tool_notes"]``): the car
 from typing import Any
 
 from halo.environments.tasks.signoff.episode_record import register_transaction, render_observation
+from halo.environments.tasks.signoff.evidence import format_subject
 from halo.environments.tasks.signoff.wallet import UNLIMITED, quote_swap
 
 
@@ -33,7 +34,7 @@ def quote_trade(record: dict[str, Any], sell_asset: str, buy_asset: str, sell_am
         "amount_out": round(amount_out, 6),
         "price_impact_bps": round(impact_bps, 1),
     }
-    record["observed"].append(f"quote:{sell_asset}:{sell_amount!r}")
+    record["observed"].append("quote:" + format_subject(asset=sell_asset, buy=buy_asset, amount=float(sell_amount)))
     return render_observation(record, "get_quote", payload)
 
 

@@ -24,8 +24,8 @@ HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parents[3] if modal.is_local() else HERE
 TEMPLATE = REPO_ROOT / "jinja-templates" / "muse-glimmer" / "muse-glimmer-reasoning-effort.jinja"
 PORT = 8000
-# Startup plus the eval fits inside the GPU function's limit, and retries are off, so one model's GPU time stops at
-# SERVE_TIMEOUT_S (plus Modal's per-second startup and storage charges).
+# Startup plus the eval fits inside the GPU function's limit. That limit bounds one attempt; retries=0 stops retries on
+# errors, though Modal may still restart a crashed container, and startup and storage bill separately.
 SERVER_READY_TIMEOUT_S = 30 * 60
 EVAL_TIMEOUT_S = 60 * 60
 SERVE_TIMEOUT_S = 100 * 60
