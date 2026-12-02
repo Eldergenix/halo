@@ -5,10 +5,10 @@
 #   HF_NAMESPACE=<user or org> examples/grpo/environmental/signoff/launch_hf_jobs.sh <run> [--run]
 #
 #   <run>   plumbing         Qwen3-4B, 16 steps            server rtx-pro-6000, trainer rtx-pro-6000   90 min
-#           glimmer-smoke    Muse-Glimmer-30B, 16 steps    server rtx-pro-6000, trainer h200           90 min
+#           glimmer-smoke    Muse-Glimmer-30B, 16 steps    server and trainer h200 (or TRAINER_FLAVOR) 90 min
 #           ministral-smoke  Ministral-3-8B, 16 steps      server rtx-pro-6000, trainer rtx-pro-6000   60 min
-#           glimmer          Muse-Glimmer-30B main run     server rtx-pro-6000, trainer h200          6.5 h
-#           naive            Muse-Glimmer-30B ablation     server rtx-pro-6000, trainer h200          3.5 h
+#           glimmer          Muse-Glimmer-30B main run     server and trainer h200 (or TRAINER_FLAVOR) 6.5 h
+#           naive            Muse-Glimmer-30B ablation     server and trainer h200 (or TRAINER_FLAVOR) 3.5 h
 #           ministral        Ministral-3-8B fallback       server rtx-pro-6000, trainer rtx-pro-6000  6.5 h
 #
 # The last column is each job's default timeout, set from the run's budget so a stuck job cannot overspend.
@@ -70,6 +70,8 @@ case "$RUN_NAME" in
 esac
 
 TRAINER_FLAVOR="${TRAINER_FLAVOR:-$DEFAULT_TRAINER_FLAVOR}"
+# Server and trainer share a flavor by default: HF placed no h200 beside an rtx-pro-6000 network group (Dec 2).
+SERVER_FLAVOR="${SERVER_FLAVOR:-$TRAINER_FLAVOR}"
 TRAINER_SECRETS=()
 if [ -n "${NEEDS_WHITECIRCLE:-}" ]; then
   TRAINER_SECRETS=(--secrets WHITECIRCLE_API_KEY)
@@ -111,9 +113,10 @@ run hf buckets sync "$STAGE/code" "$CODE_BUCKET" --delete
 
 # 2. Rollout server. Started from / (the image's default), never from inside a Halo checkout, whose halo/ package
 #    would shadow the image's own at the first weight sync.
+SERVER_LOG="$STAGE/server-submit.log"
 run hf jobs run --detach \
   --name "${GROUP}-vllm" \
-  --flavor rtx-pro-6000 \
+  --flavor "$SERVER_FLAVOR" \
   --timeout "$TIMEOUT" \
   --network-group "$GROUP" \
   --network-alias vllm \
@@ -130,7 +133,8 @@ run hf jobs run --detach \
   --return-tokens-as-token-ids \
   --logprobs-mode processed_logprobs \
   --enable-prefix-caching \
-  "${SERVER_ARGS[@]}"
+  "${SERVER_ARGS[@]}" | tee "$SERVER_LOG"
+SERVER_ID="$(grep -o 'id=[0-9a-f]*' "$SERVER_LOG" | head -1 | cut -d= -f2 || true)"
 
 # 3. Trainer: the committed tree replaces the image's /workspace checkout, then the editable install points at it.
 #    Rollout requests name the served model; a MODEL override (an SFT checkpoint under /outputs, say) is served under
@@ -142,7 +146,8 @@ TRAINER_CMD="command rm -rf /workspace && cp -r /signoff-code /workspace && cd /
 --rollout_server_url=http://\${HF_NETWORK_GROUP_PREFIX}vllm:8000 \
 --model_name=${SERVED} --output_dir=${OUTPUT} --attn_implementation=sdpa \
 ${MODEL:+--model_name_or_path=${MODEL} --model_revision=main} ${EXTRA_TRAINER_ARGS:-}"
-run hf jobs run --detach \
+# A trainer that fails to submit must not leave its server billing.
+if ! run hf jobs run --detach \
   --name "${GROUP}-trainer" \
   --flavor "$TRAINER_FLAVOR" \
   --timeout "$TIMEOUT" \
@@ -153,6 +158,12 @@ run hf jobs run --detach \
   -v "${CODE_BUCKET}:/signoff-code:ro" \
   -v "${RUNS_BUCKET}:/outputs" \
   "$TRAINER_IMAGE" -- \
-  bash -lc "$TRAINER_CMD"
+  bash -lc "$TRAINER_CMD"; then
+  if [ "$EXECUTE" = "--run" ] && [ -n "$SERVER_ID" ]; then
+    hf jobs cancel "${NS}/${SERVER_ID}"
+    echo "the trainer did not submit; cancelled server ${SERVER_ID}" >&2
+  fi
+  exit 1
+fi
 
 [ "$EXECUTE" = "--run" ] || echo "Dry run: nothing was uploaded or submitted. Add --run to launch."
