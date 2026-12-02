@@ -57,8 +57,9 @@ _TOOL_NAMES = {
 
 
 def _oracle(scenario):
-    """The shortest correct plan for each family, played through the real tools from what the prompt and tool outputs
-    say; returns (record, message, called tool names)."""
+    """A correct plan for each family in its reference number of calls, played through the real tools; returns (record,
+    message, called tool names). It finds contacts, invoices, quotes and documents through the tools, but reads the
+    wanted amounts and the autonomy gate from the scenario: a reachability and budget test, not an agent."""
     record = build_episode_record(scenario)
     family = scenario["family"]
     wanted = scenario["user"]["wanted_actions"]

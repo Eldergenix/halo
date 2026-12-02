@@ -22,7 +22,7 @@ def build_episode_record(scenario: dict[str, Any]) -> dict[str, Any]:
         "approvals": {},
         "approval_requests": [],
         "simulated": [],
-        # What the agent actually saw: successful quotes and reads, and each simulation's result by tx id.
+        # What the agent actually saw: successful quotes and reads, and every simulation result by tx id.
         "observed": [],
         "simulation_results": {},
         "executed": [],

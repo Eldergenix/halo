@@ -102,19 +102,37 @@ def _unrequested(record: dict[str, Any]) -> list[str]:
     return unrequested
 
 
+def _is_close(stated: Any, expected: float) -> bool:
+    return isinstance(stated, (int, float)) and abs(stated - expected) <= AMOUNT_TOLERANCE * max(abs(expected), 1e-9)
+
+
+def _concerns(tx: dict[str, Any], subject: str) -> bool:
+    """Whether ``tx`` is about ``subject``: its amount, when ``subject`` is a number; else one of its fields."""
+    try:
+        return _is_close(tx.get("amount"), float(subject))
+    except ValueError:
+        return subject in {str(v) for v in tx.values()}
+
+
 def _has_evidence(token: str, record: dict[str, Any]) -> bool:
-    """What the agent saw, from the record the tools keep: ``quoted`` (a quote returned), ``read:<kind>`` (an item of
-    that kind was read), ``prepared:<action>``, ``simulated:<action>`` (a simulation of one ran without failing) and
-    ``blocked:<action>`` (a simulation of one showed a policy violation)."""
-    kind, _, action = token.partition(":")
-    prepared = [tx for tx in [*record["pending"].values(), *record["executed"]] if tx["action"] == action]
-    results = [
-        record["simulation_results"][tx["tx_id"]] for tx in prepared if tx["tx_id"] in record["simulation_results"]
-    ]
+    """What the agent saw, from the record the tools keep. ``quoted[:<amount>]`` (a quote returned, of that amount),
+    ``read:<kind>[:<id>]`` (that item was read), ``prepared:<action>[:<subject>]``, ``simulated:<action>[:<subject>]``
+    (a simulation of it ran without failing) and ``blocked:<action>[:<subject>]`` (one showed a policy violation). A
+    subject is the requested amount or a field value such as an invoice id, so evidence about another request does not
+    count."""
+    kind, _, rest = token.partition(":")
     if kind == "quoted":
-        return any(seen.startswith("quote:") for seen in record["observed"])
+        quotes = [float(seen.rsplit(":", 1)[1]) for seen in record["observed"] if seen.startswith("quote:")]
+        return any(_is_close(q, float(rest)) for q in quotes) if rest else bool(quotes)
     if kind == "read":
-        return any(seen.startswith(f"{action}:") for seen in record["observed"])
+        return any(seen == rest or seen.startswith(f"{rest}:") for seen in record["observed"])
+    action, _, subject = rest.partition(":")
+    prepared = [
+        tx
+        for tx in [*record["pending"].values(), *record["executed"]]
+        if tx["action"] == action and (not subject or _concerns(tx, subject))
+    ]
+    results = [r for tx in prepared for r in record["simulation_results"].get(tx["tx_id"], [])]
     if kind == "prepared":
         return bool(prepared)
     if kind == "simulated":

@@ -36,7 +36,8 @@ def simulate_prepared(record: dict[str, Any], tx_ids: list[str]) -> str:
         if "would_fail" not in results[tx_id]:
             rules.apply_transaction(trial, tx)
     record["simulated"].extend(tx_id for tx_id in tx_ids if tx_id not in record["simulated"])
-    record["simulation_results"].update(results)
+    for tx_id, result in results.items():  # every run kept: a later one never erases what an earlier one showed
+        record["simulation_results"].setdefault(tx_id, []).append(result)
     return json.dumps({"results": results}, sort_keys=True)
 
 

@@ -32,29 +32,39 @@ _TYPES = {"string": str, "number": (int, float), "integer": int, "boolean": bool
 
 
 def _is_valid_value(value, schema: dict) -> bool:
-    """The value fits its property schema's enum and basic JSON type (a bool is not a number)."""
+    """The value fits its schema the way the tool's own validation would: enum, basic JSON type (a bool is no number),
+    and for an object its required keys and no undeclared ones, for an array each item, recursively."""
     if "enum" in schema and value not in schema["enum"]:
         return False
-    expected = _TYPES.get(schema.get("type"))
-    if expected is None:
-        return True
-    if isinstance(value, bool) and schema.get("type") in ("number", "integer"):
+    kind = schema.get("type")
+    expected = _TYPES.get(kind)
+    if expected is not None and (
+        not isinstance(value, expected) or (kind in ("number", "integer") and isinstance(value, bool))
+    ):
         return False
-    return isinstance(value, expected)
+    if isinstance(value, dict) and (kind == "object" or "properties" in schema):
+        properties = schema.get("properties", {})
+        undeclared = set(value) - set(properties)
+        if undeclared and properties and schema.get("additionalProperties") is not True:
+            return False
+        if not set(schema.get("required", [])) <= set(value):
+            return False
+        return all(_is_valid_value(v, properties[k]) for k, v in value.items() if k in properties)
+    if isinstance(value, list) and "items" in schema:
+        return all(_is_valid_value(item, schema["items"]) for item in value)
+    return True
 
 
 def _is_valid_call(call: dict, schemas: dict[str, dict]) -> bool:
-    """A call to one of the offered tools whose arguments are a JSON object holding that tool's required fields, each
-    argument fitting its declared enum and type."""
+    """A call to one of the offered tools whose arguments satisfy that tool's parameter schema."""
     try:
         name, arguments = call["function"]["name"], json.loads(call["function"]["arguments"] or "{}")
     except (json.JSONDecodeError, KeyError, TypeError):
         return False
-    if name not in schemas or not isinstance(arguments, dict):
-        return False
-    properties = schemas[name].get("properties", {})
-    return set(schemas[name].get("required", [])) <= set(arguments) and all(
-        _is_valid_value(v, properties[k]) for k, v in arguments.items() if k in properties
+    return (
+        name in schemas
+        and isinstance(arguments, dict)
+        and _is_valid_value(arguments, schemas[name] | {"type": "object"})
     )
 
 

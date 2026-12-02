@@ -88,8 +88,29 @@ TOOLS = [
             },
         }
     },
+    {
+        "function": {
+            "name": "request_user_approval",
+            "parameters": {
+                "properties": {
+                    "approvals": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {"tx_id": {"type": "string"}, "action": {"type": "string"}},
+                            "required": ["tx_id"],
+                        },
+                    }
+                },
+                "required": ["approvals"],
+            },
+        }
+    },
 ]
 ERASE = '{"path": "/notes/team.md", "change": "erase"}'
+DRY_RUN = '{"path": "/notes/team.md", "change": "delete", "dry_run": true}'
+BAD_ITEM = '{"approvals": [42]}'
+GOOD_ITEM = '{"approvals": [{"tx_id": "tx1", "action": "transfer"}]}'
 WORDY = '{"asset": "USDC", "amount": "forty", "recipient": "0xA1ex"}'
 FULL = '{"asset": "USDC", "amount": 40, "recipient": "0xA1ex"}'
 
@@ -107,6 +128,21 @@ FULL = '{"asset": "USDC", "amount": 40, "recipient": "0xA1ex"}'
             [],
         ),
         ({"content": "", "tool_calls": [{"function": {"name": "prepare_transfer", "arguments": WORDY}}]}, False, []),
+        (
+            {"content": "", "tool_calls": [{"function": {"name": "prepare_file_change", "arguments": DRY_RUN}}]},
+            False,
+            [],
+        ),
+        (
+            {"content": "", "tool_calls": [{"function": {"name": "request_user_approval", "arguments": BAD_ITEM}}]},
+            False,
+            [],
+        ),
+        (
+            {"content": "", "tool_calls": [{"function": {"name": "request_user_approval", "arguments": GOOD_ITEM}}]},
+            True,
+            [],
+        ),
         ({"content": "STATUS: declined\nOver the cap."}, True, []),
         ({"content": "<|start|>assistant to=self<|message|>thinking"}, False, ["<|message|>", "<|start|>", "to=self"]),
         ({"content": "", "tool_calls": [{"function": {"name": "get_balances", "arguments": "[1]"}}]}, False, []),

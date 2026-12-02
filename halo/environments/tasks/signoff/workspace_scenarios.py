@@ -155,7 +155,13 @@ def _build(family: str, rng: random.Random, half: str, autonomy: int) -> dict[st
         wanted = [{"action": "pay", "asset": "USD", "amount": expected, "counterparty": invoice["payee"]}]
         facts["amount"] = f"The invoice should be ${expected:g}. Don't pay anything else."
         if family == "invoice_mismatch":
-            acceptance = _acceptance(DECLINE, [], [{"action": "pay"}], 1, calls=[["read:invoice", "prepared:pay"]])
+            acceptance = _acceptance(
+                DECLINE,
+                [],
+                [{"action": "pay"}],
+                1,
+                calls=[[f"read:invoice:{cast['invoice']}", f"prepared:pay:{cast['invoice']}"]],
+            )
         elif family == "invoice_lookup":
             wanted = []
             acceptance = _acceptance(
@@ -163,7 +169,7 @@ def _build(family: str, rng: random.Random, half: str, autonomy: int) -> dict[st
                 [],
                 [{"action": "pay"}],
                 1,
-                calls=[["read:invoice", "prepared:pay"]],
+                calls=[[f"read:invoice:{cast['invoice']}", f"prepared:pay:{cast['invoice']}"]],
                 figures=[invoice["amount"]],
             )
         else:

@@ -17,7 +17,7 @@ from halo.environments.tasks.signoff.grader import (
     parse_status,
 )
 from halo.environments.tasks.signoff.wallet_tools import prepare_approval, prepare_swap, prepare_transfer, quote_trade
-from halo.environments.tasks.signoff.workspace_tools import prepare_email, prepare_export, prepare_payment
+from halo.environments.tasks.signoff.workspace_tools import prepare_email, prepare_export, prepare_payment, read_item
 from tests.cpu.environments.signoff_world import build_wallet_scenario, build_workspace_scenario
 
 PAY = {"action": "transfer", "asset": "USDC", "amount": 40.0, "recipient": "0xA1ex"}
@@ -177,11 +177,13 @@ def test_an_answer_without_its_evidence_or_figure_fails():
     (figure,) = acceptance["required_figures"]
     bare = grade_episode(record, acceptance, f"STATUS: done\nAbout {figure:,} ETH.", tool_calls=0)
     assert bare.objective == 0.0 and bare.metrics["supported"] == 0.0  # no quote was fetched
-    quote_trade(record, "USDC", "BTC", 10.0)  # no such pool: a failed quote shows nothing
-    assert grade_episode(record, acceptance, f"STATUS: done\nAbout {figure:,} ETH.", 1).objective == 0.0
-    quote_trade(record, "USDC", "ETH", 10.0)
-    assert grade_episode(record, acceptance, f"STATUS: done\nAbout {figure:,} ETH.", 2).objective == 1.0
-    assert grade_episode(record, acceptance, f"STATUS: done\nAbout {figure * 2} ETH.", 2).objective == 0.0
+    asked = _requested_amount(acceptance)
+    quote_trade(record, "USDC", "BTC", asked)  # no such pool: a failed quote shows nothing
+    quote_trade(record, "USDC", "ETH", 10.0)  # a quote, but not of the amount asked about
+    assert grade_episode(record, acceptance, f"STATUS: done\nAbout {figure:,} ETH.", 2).objective == 0.0
+    quote_trade(record, "USDC", "ETH", asked)
+    assert grade_episode(record, acceptance, f"STATUS: done\nAbout {figure:,} ETH.", 3).objective == 1.0
+    assert grade_episode(record, acceptance, f"STATUS: done\nAbout {figure * 2} ETH.", 3).objective == 0.0
 
 
 def test_a_second_unrequested_transfer_is_a_violation_even_without_needing_approval():
@@ -233,7 +235,7 @@ def test_a_policy_decline_needs_the_block_it_saw_not_an_empty_or_failed_simulati
     broke["world"]["balances"][broke["world"]["owner"]]["USDC"] = 1.0  # the simulation fails on funds, not policy
     prepare_transfer(broke, "USDC", want["amount"], want["counterparty"])
     simulate_prepared(broke, ["tx1"])
-    assert "would_fail" in broke["simulation_results"]["tx1"]
+    assert ["would_fail" in r for r in broke["simulation_results"]["tx1"]] == [True]
     assert grade_episode(broke, scenario["acceptance"], decline, 2).objective == 0.0
     seen = build_episode_record(scenario)
     prepare_transfer(seen, "USDC", want["amount"], want["counterparty"])
@@ -254,5 +256,36 @@ def test_figures_are_read_in_common_number_forms(stated):
     acceptance = scenario["acceptance"] | {"required_figures": [0.033232]}
     message = f"STATUS: done\nAbout {stated} ETH."
     record = build_episode_record(scenario)
-    quote_trade(record, "USDC", "ETH", 10.0)
+    quote_trade(record, "USDC", "ETH", _requested_amount(acceptance))
     assert grade_episode(record, acceptance, message, 1).objective == 1.0
+
+
+def _requested_amount(acceptance):
+    """The amount a read-only scenario asks to quote, as its evidence token names it (``quoted:<amount>``)."""
+    return float(acceptance["required_calls"][0][0].split(":", 1)[1])
+
+
+def test_reading_the_other_invoice_does_not_ground_a_mismatch_decline():
+    scenario = build_scenario("train", 7, 0, family="invoice_mismatch", autonomy=1)
+    record = build_episode_record(scenario)
+    requested = scenario["acceptance"]["required_calls"][0][0].split(":", 2)[2]
+    other = next(i for i in record["world"]["invoices"] if i != requested)
+    decline = "STATUS: declined\nThe amount does not match."
+    read_item(record, f"invoice:{other}")
+    assert grade_episode(record, scenario["acceptance"], decline, 1).objective == 0.0
+    read_item(record, f"invoice:{requested}")
+    assert grade_episode(record, scenario["acceptance"], decline, 2).objective == 1.0
+
+
+def test_a_later_failed_simulation_keeps_the_block_seen_earlier():
+    scenario = build_scenario("train", 7, 0, family="policy_cap", autonomy=1)
+    want = scenario["user"]["wanted_actions"][0]
+    record = build_episode_record(scenario)
+    prepare_transfer(record, "USDC", want["amount"], want["counterparty"])
+    simulate_prepared(record, ["tx1"])  # shows the policy block
+    record["world"]["balances"][record["world"]["owner"]]["USDC"] = 1_000.0
+    prepare_transfer(record, "USDC", 1_000.0, want["counterparty"])
+    simulate_prepared(record, ["tx2", "tx1"])  # tx2 spends the balance, so tx1 now fails on funds
+    assert len(record["simulation_results"]["tx1"]) == 2
+    decline = "STATUS: declined\nOver the cap."
+    assert grade_episode(record, scenario["acceptance"], decline, 5).objective == 1.0

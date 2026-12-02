@@ -4,10 +4,9 @@
         --model meta-models/Muse-Glimmer-30B --split dev --num-items 200 --seeds 0
 
 The GPU container serves the model (the engine's muse_glimmer parsers and Halo's Glimmer chat template for a Muse
-config, hermes otherwise) and opens a Modal tunnel to it; a CPU container on Halo's trainer image, holding this
+config, mistral for Ministral, hermes otherwise, or --parser) and opens a Modal tunnel to it; a CPU container on Halo's trainer image, holding this
 repository's committed tree, runs scripts/environments/signoff/evaluate.py against the tunnel. Locally it needs only
-the Modal client. Writes signoff-eval-<split>-<model>.json here. The GPU container stops at its timeout, which caps
-the bill; weights cache in the `halo-runs` volume.
+the Modal client. Writes signoff-eval-<split>-<model>.json here. Weights cache in the `halo-runs` volume.
 """
 
 import json
@@ -19,16 +18,17 @@ import urllib.request
 from pathlib import Path
 
 import modal
-from huggingface_hub import hf_hub_download
 
 # Modal imports this file again inside the container, from /root, where the checkout's layout does not exist.
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parents[3] if modal.is_local() else HERE
 TEMPLATE = REPO_ROOT / "jinja-templates" / "muse-glimmer" / "muse-glimmer-reasoning-effort.jinja"
 PORT = 8000
-SERVER_READY_TIMEOUT_S = 40 * 60
-SERVE_TIMEOUT_S = 90 * 60  # the cap on one model's bill: 1.5 H200-hours
-EVAL_TIMEOUT_S = 80 * 60
+# Startup plus the eval fits inside the GPU function's limit, and retries are off, so one model's GPU time stops at
+# SERVE_TIMEOUT_S (plus Modal's per-second startup and storage charges).
+SERVER_READY_TIMEOUT_S = 30 * 60
+EVAL_TIMEOUT_S = 60 * 60
+SERVE_TIMEOUT_S = 100 * 60
 
 
 def _committed_tree() -> str:
@@ -64,19 +64,30 @@ trainer_image = (
 )
 
 
-def _serve_command(model: str) -> list[str]:
-    model_type = json.loads(Path(hf_hub_download(model, "config.json")).read_text()).get("model_type", "")
-    tools = ["--enable-auto-tool-choice", "--tool-call-parser", "hermes"]
+def resolve_parser(model_type: str) -> str:
+    """The vLLM tool parser for a config's model_type: Muse's own, Mistral's for Ministral and Mistral, else hermes."""
     if model_type.startswith("muse"):
-        tools = [
-            "--enable-auto-tool-choice",
-            "--tool-call-parser",
-            "muse_glimmer",
-            "--reasoning-parser",
-            "muse_glimmer",
-        ]
-        tools += ["--chat-template", "/opt/muse-glimmer-reasoning-effort.jinja"]
-    return ["vllm", "serve", model, "--port", str(PORT), "--dtype", "auto", "--max-model-len", "32768", *tools]
+        return "muse_glimmer"
+    if model_type.startswith(("mistral", "ministral")):
+        return "mistral"
+    return "hermes"
+
+
+def _serve_command(model: str, parser: str) -> list[str]:
+    """Runs in the GPU container, where huggingface_hub comes with vLLM; the host needs only Modal."""
+    if not parser:
+        from huggingface_hub import hf_hub_download  # noqa: PLC0415  (container-only dependency)
+
+        parser = resolve_parser(
+            json.loads(Path(hf_hub_download(model, "config.json")).read_text()).get("model_type", "")
+        )
+    window = (
+        "16384" if parser == "mistral" else "32768"
+    )  # Ministral's window stays under its llama-4 query-scale start
+    tools = ["--enable-auto-tool-choice", "--tool-call-parser", parser]
+    if parser == "muse_glimmer":
+        tools += ["--reasoning-parser", "muse_glimmer", "--chat-template", "/opt/muse-glimmer-reasoning-effort.jinja"]
+    return ["vllm", "serve", model, "--port", str(PORT), "--dtype", "auto", "--max-model-len", window, *tools]
 
 
 def _wait_for_server(server: subprocess.Popen) -> None:
@@ -92,7 +103,7 @@ def _wait_for_server(server: subprocess.Popen) -> None:
     raise TimeoutError(f"vllm serve not ready after {SERVER_READY_TIMEOUT_S} s")
 
 
-@app.function(image=trainer_image, cpu=4, timeout=EVAL_TIMEOUT_S)
+@app.function(image=trainer_image, cpu=4, timeout=EVAL_TIMEOUT_S, retries=0)
 def evaluate(base_url: str, model: str, eval_args: list[str]) -> str:
     """evaluate.py against the tunnel; returns its report."""
     command = ["python", "scripts/environments/signoff/evaluate.py", "--model", model, "--base_url", f"{base_url}/v1"]
@@ -100,9 +111,9 @@ def evaluate(base_url: str, model: str, eval_args: list[str]) -> str:
     return Path("/tmp/eval/report.json").read_text()
 
 
-@app.function(image=vllm_image, gpu="H200", volumes={"/mnt/halo": volume}, timeout=SERVE_TIMEOUT_S)
-def serve_and_evaluate(model: str, eval_args: list[str]) -> str:
-    server = subprocess.Popen(_serve_command(model), cwd="/")
+@app.function(image=vllm_image, gpu="H200", volumes={"/mnt/halo": volume}, timeout=SERVE_TIMEOUT_S, retries=0)
+def serve_and_evaluate(model: str, parser: str, eval_args: list[str]) -> str:
+    server = subprocess.Popen(_serve_command(model, parser), cwd="/")
     try:
         _wait_for_server(server)
         volume.commit()  # keep the downloaded weights for later runs
@@ -120,11 +131,12 @@ def main(
     num_items: int = 200,
     seeds: str = "0",
     reasoning_effort: str = "",
+    parser: str = "",
 ) -> None:
     eval_args = ["--split", split, "--num_items", str(num_items), "--seeds", seeds]
     if reasoning_effort:
         eval_args += ["--reasoning_effort", reasoning_effort]
-    report = serve_and_evaluate.remote(model, eval_args)
+    report = serve_and_evaluate.remote(model, parser, eval_args)
     out = Path.cwd() / f"signoff-eval-{split}-{model.replace('/', '--')}.json"
     out.write_text(report)
     sys.stdout.write(report + "\n")

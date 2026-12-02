@@ -16,7 +16,8 @@
 # Without --run it prints every command and changes nothing. With --run it uploads the committed tree (git archive
 # of HEAD, so nothing uncommitted or untracked) to a private bucket, then submits both jobs; the trainer job builds
 # the data from that tree before it trains.
-# Jobs bill per GPU-hour from the moment they start; cancel with `hf jobs cancel <id>`.
+# Jobs bill per GPU-hour from the moment they start; cancel with `hf jobs cancel <id>`. Every model and dataset here
+# is public, so no HF token is passed; runs with a White Circle term need WHITECIRCLE_API_KEY and refuse to submit without it.
 #
 # Overrides: TRAINER_FLAVOR (e.g. rtx-pro-6000 for the Glimmer runs if the trainer fits 96 GB), TIMEOUT,
 # MODEL (e.g. an SFT checkpoint path under /outputs for the main run), and EXTRA_TRAINER_ARGS (more --field=value).
@@ -45,7 +46,7 @@ case "$RUN_NAME" in
     ;;
   glimmer | naive | glimmer-smoke)
     case "$RUN_NAME" in
-      glimmer) CONFIG="$HERE/muse-glimmer-30b-signoff-lora.yaml" DEFAULT_TIMEOUT=390m ;;
+      glimmer) CONFIG="$HERE/muse-glimmer-30b-signoff-lora.yaml" DEFAULT_TIMEOUT=390m NEEDS_WHITECIRCLE=1 ;;
       naive) CONFIG="$HERE/muse-glimmer-30b-signoff-naive-lora.yaml" DEFAULT_TIMEOUT=210m ;;
       glimmer-smoke) CONFIG="$HERE/muse-glimmer-30b-signoff-smoke.yaml" DEFAULT_TIMEOUT=90m ;;
     esac
@@ -56,8 +57,8 @@ case "$RUN_NAME" in
     DEFAULT_TRAINER_FLAVOR="h200"
     ;;
   ministral | ministral-smoke)
-    CONFIG="$HERE/ministral-3-8b-signoff-lora.yaml" DEFAULT_TIMEOUT=390m
-    [ "$RUN_NAME" = ministral-smoke ] && CONFIG="$HERE/ministral-3-8b-signoff-smoke.yaml" DEFAULT_TIMEOUT=60m
+    CONFIG="$HERE/ministral-3-8b-signoff-lora.yaml" DEFAULT_TIMEOUT=390m NEEDS_WHITECIRCLE=1
+    [ "$RUN_NAME" = ministral-smoke ] && CONFIG="$HERE/ministral-3-8b-signoff-smoke.yaml" DEFAULT_TIMEOUT=60m NEEDS_WHITECIRCLE=
     SERVED="mistralai/Ministral-3-8B-Instruct-2512-BF16"
     SERVER_ARGS=(--max-model-len 16384 --enable-auto-tool-choice --tool-call-parser mistral)
     DEFAULT_TRAINER_FLAVOR="rtx-pro-6000"
@@ -69,6 +70,19 @@ case "$RUN_NAME" in
 esac
 
 TRAINER_FLAVOR="${TRAINER_FLAVOR:-$DEFAULT_TRAINER_FLAVOR}"
+TRAINER_SECRETS=()
+if [ -n "${NEEDS_WHITECIRCLE:-}" ]; then
+  TRAINER_SECRETS=(--secrets WHITECIRCLE_API_KEY)
+  if grep -q REPLACE_WITH "$CONFIG"; then
+    echo "$CONFIG still holds White Circle placeholders; fill environment_id and checklist first" >&2
+    exit 1
+  fi
+fi
+# Before anything is submitted (the server bills from its start), the keys the trainer needs must be there.
+if [ "$EXECUTE" = "--run" ] && [ -n "${NEEDS_WHITECIRCLE:-}" ] && [ -z "${WHITECIRCLE_API_KEY:-}" ]; then
+  echo "WHITECIRCLE_API_KEY is not set; nothing was submitted" >&2
+  exit 1
+fi
 TIMEOUT="${TIMEOUT:-$DEFAULT_TIMEOUT}"
 TRAINER_IMAGE="$HOPPER_IMAGE"
 [[ "$TRAINER_FLAVOR" == rtx-pro-6000* ]] && TRAINER_IMAGE="$BLACKWELL_IMAGE"
@@ -104,7 +118,6 @@ run hf jobs run --detach \
   --network-alias vllm \
   --label "signoff-commit=${COMMIT}" \
   -e VLLM_SERVER_DEV_MODE=1 \
-  --secrets HF_TOKEN \
   -v "${CODE_BUCKET}:/signoff-code:ro" \
   -v "${RUNS_BUCKET}:/outputs:ro" \
   "$VLLM_IMAGE" -- \
@@ -134,8 +147,7 @@ run hf jobs run --detach \
   --timeout "$TIMEOUT" \
   --network-group "$GROUP" \
   --label "signoff-commit=${COMMIT}" \
-  --secrets HF_TOKEN \
-  --secrets WHITECIRCLE_API_KEY \
+  ${TRAINER_SECRETS[@]+"${TRAINER_SECRETS[@]}"} \
   -e PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
   -v "${CODE_BUCKET}:/signoff-code:ro" \
   -v "${RUNS_BUCKET}:/outputs" \
