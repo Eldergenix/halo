@@ -96,6 +96,8 @@ def main() -> None:
     subprocess.run(command, cwd=REPO_ROOT, env=child_environment(args.api_key_env), check=True)
     episodes = read_saved_episodes(str(trajectory_path))
     rows, stats = select_teacher_rows(episodes, SignOffEnvironment().get_tools_schema())
+    if not rows:
+        raise SystemExit(f"no teacher episode met the bar out of {len(episodes)}; see {trajectory_path}")
     if args.reasoning_effort is not None:
         rows = [row | {"reasoning_effort": args.reasoning_effort} for row in rows]
     with (out / "sft.jsonl").open("w") as fh:

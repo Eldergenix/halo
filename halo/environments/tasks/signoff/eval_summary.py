@@ -18,14 +18,19 @@ BOOTSTRAP_SAMPLES = 1000
 
 def read_saved_episodes(path: str) -> list[dict[str, Any]]:
     """The episode lines eval_env saved (``write_trajectories_jsonl``: each carries its trajectory's fields at the top
-    level). An episode that hit a generation error but kept its trajectory is graded (it did not finish, so it fails);
-    one with no trajectory, or a file with no episodes, fails loud rather than shrinking the set it is scored on."""
+    level). Fails loud on a file with no episodes, an episode with no trajectory, or any driver fault
+    (``generation_error``): Halo gives such an episode no verdict, so scoring it as a failure would report a model that
+    never ran (an unknown served name, say) as one that failed every task."""
     with open(path) as fh:
         records = [json.loads(line) for line in fh]
     episodes = [r for r in records if r.get("type") == "episode"]
-    missing = [(r.get("id"), r.get(GENERATION_ERROR_KEY)) for r in episodes if "info" not in r]
-    if not episodes or missing:
-        raise ValueError(f"{path}: {len(episodes)} episodes, {len(missing)} without a trajectory: {missing[:5]}")
+    faults = [(r.get("id"), r.get(GENERATION_ERROR_KEY)) for r in episodes if r.get(GENERATION_ERROR_KEY)]
+    missing = [r.get("id") for r in episodes if "info" not in r]
+    if not episodes or faults or missing:
+        raise ValueError(
+            f"{path}: {len(episodes)} episodes, {len(faults)} driver faults {faults[:3]}, "
+            f"{len(missing)} without a trajectory {missing[:3]}; the run is not a valid evaluation"
+        )
     return episodes
 
 

@@ -1,24 +1,23 @@
-"""SignOff tool-call check for Muse-Glimmer-30B on Modal: one H200 container, then a local summary.
+"""SignOff tool-call check for Muse-Glimmer-30B on Modal: one H200 container, with CPU steps on Halo's image.
 
     MODAL_IMAGE_BUILDER_VERSION=2025.06 modal run examples/grpo/environmental/muse_glimmer/modal_checks.py
 
-The image builder version keeps Modal's runtime apart from the image's own Python (human-docs/modal.md).
-Run it with an interpreter that has Halo's dependencies: the local steps build and summarize through Halo.
+The image builder version keeps Modal's runtime apart from the image's own Python (human-docs/modal.md). Locally it
+needs only the Modal client: every step that imports Halo runs in a container on Halo's trainer image with this
+repository's committed tree (git archive of HEAD).
 
-1. Locally: build the probe requests from SignOffEnvironment (scripts/environments/signoff/glimmer_checks.py).
-2. vLLM image: serve the model with its `muse_glimmer` tool and reasoning parsers and Halo's Glimmer chat template,
+1. CPU, trainer image: build the probe requests from SignOffEnvironment (scripts/environments/signoff/glimmer_checks.py).
+2. H200, vLLM image: serve the model with its `muse_glimmer` tool and reasoning parsers and Halo's Glimmer chat template,
    run server_probe.py (first replies at two reasoning levels), stop the server.
-3. Locally: summarize the probes (pass/fail, completion tokens per level), print the report and write
-   glimmer-check-report.json and glimmer-check-probes.json here.
+3. CPU, trainer image: summarize the probes (pass/fail, completion tokens per level). Writes glimmer-check-report.json
+   and glimmer-check-probes.json here.
 
-Weights (public, no token) download once into the `halo-runs` volume. The container bills per GPU-second until it
+Weights (public, no token) download once into the `halo-runs` volume. The GPU container bills per GPU-second until it
 returns; its timeout caps the run at one H200-hour.
 """
 
 import json
-import os
 import subprocess
-import sys
 import tempfile
 import time
 import urllib.request
@@ -34,6 +33,16 @@ TEMPLATE = REPO_ROOT / "jinja-templates" / "muse-glimmer" / "muse-glimmer-reason
 SERVER_READY_TIMEOUT_S = 40 * 60
 SERVE_TIMEOUT_S = 60 * 60  # the cap on the bill: one H200-hour
 CACHE_ENV = {"HF_HOME": "/mnt/halo/hf"}  # weights cached on the volume; temp files stay local
+
+
+def _committed_tree() -> str:
+    stage = tempfile.mkdtemp(prefix="signoff-code-")
+    archive = subprocess.run(
+        ["git", "archive", "--format=tar", "HEAD"], cwd=REPO_ROOT, check=True, capture_output=True
+    )
+    subprocess.run(["tar", "-x", "-C", stage], input=archive.stdout, check=True)
+    return stage
+
 
 app = modal.App("signoff-glimmer-checks")
 volume = modal.Volume.from_name("halo-runs", create_if_missing=True, version=2)
@@ -51,6 +60,15 @@ vllm_image = (
     .add_local_file(HERE / "server_probe.py", "/opt/server_probe.py", copy=True)
     .env(CACHE_ENV)  # last: the volume behind these paths exists only at run time, not while the image builds
 )
+trainer_image = (
+    modal.Image.from_registry("public.ecr.aws/whitecircle/halo:hopper-1.3.0")
+    .entrypoint([])
+    .add_local_dir(_committed_tree() if modal.is_local() else "/signoff-code", "/signoff-code", copy=True)
+    .run_commands(
+        "rm -rf /workspace && cp -r /signoff-code /workspace && cd /workspace && uv pip install --system -e . --no-deps"
+    )
+    .env({"HALO_IN_CONTAINER": "1"})
+)
 
 
 def _wait_for_server(server: subprocess.Popen) -> None:
@@ -64,6 +82,16 @@ def _wait_for_server(server: subprocess.Popen) -> None:
         except OSError:
             time.sleep(10)
     raise TimeoutError(f"vllm serve not ready after {SERVER_READY_TIMEOUT_S} s")
+
+
+@app.function(image=trainer_image, cpu=2, timeout=15 * 60)
+def run_checks(command: str, payload: str = "") -> str:
+    """``glimmer_checks.py <command>`` on Halo's image: ``requests`` returns them, ``summarize`` scores ``payload``."""
+    Path("/tmp/in.json").write_text(payload)
+    args = ["--probes", "/tmp/in.json"] if command == "summarize" else []
+    script = ["python", "scripts/environments/signoff/glimmer_checks.py", command, *args, "--output", "/tmp/out.json"]
+    subprocess.run(script, cwd="/workspace", check=True)
+    return Path("/tmp/out.json").read_text()
 
 
 @app.function(image=vllm_image, gpu="H200", volumes={"/mnt/halo": volume}, timeout=SERVE_TIMEOUT_S)
@@ -86,18 +114,11 @@ def serve_and_probe(requests_json: str) -> str:
         server.wait(timeout=120)
 
 
-def _checks(*args: str) -> None:
-    command = [sys.executable, "scripts/environments/signoff/glimmer_checks.py", *args]
-    subprocess.run(command, cwd=REPO_ROOT, env=os.environ | {"PYTHONPATH": str(REPO_ROOT)}, check=True)
-
-
 @app.local_entrypoint()
 def main() -> None:
-    probes_path, report_path = Path.cwd() / "glimmer-check-probes.json", Path.cwd() / "glimmer-check-report.json"
-    with tempfile.TemporaryDirectory() as tmp:
-        requests_path = Path(tmp) / "requests.json"
-        _checks("requests", "--output", str(requests_path))
-        probes_path.write_text(serve_and_probe.remote(requests_path.read_text()))
-    _checks("summarize", "--probes", str(probes_path), "--output", str(report_path))
-    if not json.loads(report_path.read_text())["pass"]:
+    probes = serve_and_probe.remote(run_checks.remote("requests"))
+    (Path.cwd() / "glimmer-check-probes.json").write_text(probes)
+    report = run_checks.remote("summarize", probes)
+    (Path.cwd() / "glimmer-check-report.json").write_text(report)
+    if not json.loads(report)["pass"]:
         raise SystemExit("Glimmer tool-call check failed; see glimmer-check-report.json")

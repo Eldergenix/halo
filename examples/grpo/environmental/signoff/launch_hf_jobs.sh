@@ -14,10 +14,10 @@
 # The last column is each job's default timeout, set from the run's budget so a stuck job cannot overspend.
 #
 # Without --run it prints every command and changes nothing. With --run it uploads the committed tree (git archive
-# of HEAD, so nothing uncommitted or untracked) and freshly built data to private buckets, then submits both jobs.
+# of HEAD, so nothing uncommitted or untracked) to a private bucket, then submits both jobs; the trainer job builds
+# the data from that tree before it trains.
 # Jobs bill per GPU-hour from the moment they start; cancel with `hf jobs cancel <id>`.
 #
-# The dataset is built locally: PYTHON (default python) must be an interpreter with Halo's dependencies installed.
 # Overrides: TRAINER_FLAVOR (e.g. rtx-pro-6000 for the Glimmer runs if the trainer fits 96 GB), TIMEOUT,
 # MODEL (e.g. an SFT checkpoint path under /outputs for the main run), and EXTRA_TRAINER_ARGS (more --field=value).
 # The Glimmer and Ministral configs carry White Circle placeholders: fill environment_id and checklist first
@@ -32,7 +32,6 @@ VLLM_IMAGE="public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0"
 HOPPER_IMAGE="public.ecr.aws/whitecircle/halo:hopper-1.3.0"
 BLACKWELL_IMAGE="public.ecr.aws/whitecircle/halo:blackwell-1.3.0"
 CODE_BUCKET="hf://buckets/${NS}/signoff-code"
-DATA_BUCKET="hf://buckets/${NS}/signoff-data"
 RUNS_BUCKET="hf://buckets/${NS}/signoff-runs"
 GLIMMER_TEMPLATE="/signoff-code/jinja-templates/muse-glimmer/muse-glimmer-reasoning-effort.jinja"
 
@@ -85,17 +84,15 @@ run() {
   if [ "$EXECUTE" = "--run" ]; then "$@"; fi
 }
 
-# 1. Code and data into private buckets. The data is rebuilt from the seeded generator, so it matches HEAD.
+# 1. The committed tree into a private bucket. The trainer job builds the data from it with the seeded generator,
+#    so the data matches HEAD and nothing here needs Halo installed.
 STAGE="$(mktemp -d)"
 trap 'command rm -rf "$STAGE"' EXIT
-mkdir -p "$STAGE/code" "$STAGE/data/signoff"
+mkdir -p "$STAGE/code"
 git archive --format=tar HEAD | tar -x -C "$STAGE/code"
-run "${PYTHON:-python}" scripts/environments/signoff/build_dataset.py --output_dir "$STAGE/data/signoff"
 run hf buckets create "${NS}/signoff-code" --private --exist-ok
-run hf buckets create "${NS}/signoff-data" --private --exist-ok
 run hf buckets create "${NS}/signoff-runs" --private --exist-ok
 run hf buckets sync "$STAGE/code" "$CODE_BUCKET" --delete
-run hf buckets sync "$STAGE/data" "$DATA_BUCKET" --delete
 
 # 2. Rollout server. Started from / (the image's default), never from inside a Halo checkout, whose halo/ package
 #    would shadow the image's own at the first weight sync.
@@ -126,6 +123,7 @@ run hf jobs run --detach \
 #    that same name and drops the base model's pinned revision.
 TRAINER_CMD="command rm -rf /workspace && cp -r /signoff-code /workspace && cd /workspace \
 && uv pip install --system -e . --no-deps \
+&& python scripts/environments/signoff/build_dataset.py --output_dir /data/signoff \
 && halo launch grpo/environmental ${CONFIG} -- \
 --rollout_server_url=http://\${HF_NETWORK_GROUP_PREFIX}vllm:8000 \
 --model_name=${SERVED} --output_dir=${OUTPUT} --attn_implementation=sdpa \
@@ -140,7 +138,6 @@ run hf jobs run --detach \
   --secrets WHITECIRCLE_API_KEY \
   -e PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
   -v "${CODE_BUCKET}:/signoff-code:ro" \
-  -v "${DATA_BUCKET}:/data:ro" \
   -v "${RUNS_BUCKET}:/outputs" \
   "$TRAINER_IMAGE" -- \
   bash -lc "$TRAINER_CMD"

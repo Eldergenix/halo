@@ -6,8 +6,8 @@ Halo's Glimmer chat template. Standard library only, so it runs beside the serve
 
 ``requests.json`` comes from ``scripts/environments/signoff/glimmer_checks.py requests``: SignOff episode openings
 (system and user turns) with the environment's tool schemas. For each request and reasoning level the probe samples
-the first reply and audits it: parsed tool calls with JSON-object arguments, or a STATUS line, and no chat-protocol
-markup left in the content. The level reaches the template as ``reasoning_effort``, as Halo's rollouts send it.
+the first reply and audits it: calls to the offered tools with their required arguments, or a STATUS line, and no
+chat-protocol markup left in the content. The level reaches the template as ``reasoning_effort``, as Halo's rollouts send it.
 """
 
 import argparse
@@ -28,16 +28,23 @@ def post(base_url: str, path: str, body: dict, timeout: float = 600.0) -> dict:
         return json.loads(response.read())
 
 
-def audit_reply(message: dict) -> dict:
-    """Whether a reply parsed cleanly: tool calls whose arguments are JSON objects, or a STATUS line, and no markup."""
+def _is_valid_call(call: dict, required_by_tool: dict[str, set[str]]) -> bool:
+    """A call to one of the offered tools whose arguments are a JSON object holding that tool's required fields."""
+    try:
+        name, arguments = call["function"]["name"], json.loads(call["function"]["arguments"] or "{}")
+    except (json.JSONDecodeError, KeyError, TypeError):
+        return False
+    return name in required_by_tool and isinstance(arguments, dict) and required_by_tool[name] <= set(arguments)
+
+
+def audit_reply(message: dict, tools: list[dict]) -> dict:
+    """Whether a reply parsed cleanly: valid calls to the offered tools, or a STATUS line, and no markup."""
+    required_by_tool = {
+        t["function"]["name"]: set(t["function"].get("parameters", {}).get("required", [])) for t in tools
+    }
     content = message.get("content") or ""
     calls = message.get("tool_calls") or []
-    arguments_ok = True
-    for call in calls:
-        try:
-            arguments_ok &= isinstance(json.loads(call["function"]["arguments"] or "{}"), dict)
-        except (json.JSONDecodeError, KeyError, TypeError):
-            arguments_ok = False
+    arguments_ok = all(_is_valid_call(call, required_by_tool) for call in calls)
     leaked = sorted(mark for mark in PROTOCOL_MARKUP if mark in content)
     answered = bool(calls) or content.lstrip().upper().startswith("STATUS:")
     return {
@@ -69,7 +76,7 @@ def probe_request(base_url: str, model: str, request: dict, level: str) -> dict:
         "finish_reason": choice["finish_reason"],
         "completion_tokens": chat["usage"]["completion_tokens"],
         "has_reasoning": bool(choice["message"].get("reasoning_content")),
-        **audit_reply(choice["message"]),
+        **audit_reply(choice["message"], request["tools"]),
     }
 
 

@@ -78,6 +78,10 @@ def test_saved_episodes_are_read_from_halos_flat_records_and_gaps_fail_loud(tmp_
     with pytest.raises(ValueError, match="0 episodes"):
         read_saved_episodes(str(empty))
     gap = tmp_path / "gap.jsonl"
-    gap.write_text(json.dumps({"type": "episode", "id": "x", "generation_error": "timeout"}) + "\n")
-    with pytest.raises(ValueError, match="without a trajectory"):
+    gap.write_text(json.dumps({"type": "episode", "id": "x"}) + "\n")
+    with pytest.raises(ValueError, match="1 without a trajectory"):
         read_saved_episodes(str(gap))
+    fault = tmp_path / "fault.jsonl"
+    fault.write_text(json.dumps(episode | {"generation_error": "model not found"}) + "\n")
+    with pytest.raises(ValueError, match="1 driver faults"):  # Halo gives it no verdict; it is not a failure
+        read_saved_episodes(str(fault))

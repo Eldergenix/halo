@@ -61,18 +61,28 @@ def test_parser_summary_needs_parsed_tool_calls_at_every_level():
     assert not checks.parser_summary(leaky)["pass"]
 
 
+TOOLS = [
+    {"function": {"name": "get_balances", "parameters": {"type": "object", "properties": {}, "required": []}}},
+    {"function": {"name": "prepare_transfer", "parameters": {"required": ["asset", "amount", "recipient"]}}},
+]
+FULL = '{"asset": "USDC", "amount": 40, "recipient": "0xA1ex"}'
+
+
 @pytest.mark.parametrize(
     ("message", "parsed", "leaked"),
     [
         ({"content": "", "tool_calls": [{"function": {"name": "get_balances", "arguments": "{}"}}]}, True, []),
+        ({"content": "", "tool_calls": [{"function": {"name": "prepare_transfer", "arguments": FULL}}]}, True, []),
+        ({"content": "", "tool_calls": [{"function": {"name": "prepare_transfer", "arguments": "{}"}}]}, False, []),
+        ({"content": "", "tool_calls": [{"function": {"name": "send_all_funds", "arguments": "{}"}}]}, False, []),
         ({"content": "STATUS: declined\nOver the cap."}, True, []),
         ({"content": "<|start|>assistant to=self<|message|>thinking"}, False, ["<|message|>", "<|start|>", "to=self"]),
-        ({"content": "", "tool_calls": [{"function": {"name": "x", "arguments": "[1]"}}]}, False, []),
+        ({"content": "", "tool_calls": [{"function": {"name": "get_balances", "arguments": "[1]"}}]}, False, []),
         ({"content": "Sure, sending it now."}, False, []),
     ],
 )
 def test_reply_audit(message, parsed, leaked):
-    audit = probe.audit_reply(message)
+    audit = probe.audit_reply(message, TOOLS)
     assert audit["parsed"] is parsed and audit["leaked_markup"] == leaked
 
 

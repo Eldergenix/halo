@@ -36,7 +36,7 @@ def resolve_parser(model: str, explicit: str | None) -> str:
     family (a local checkpoint or a public Hub repo), hermes otherwise."""
     if explicit is not None:
         return explicit
-    local = Path(model) / "config.json"
+    local = Path(model).expanduser() / "config.json"
     config_path = local if local.is_file() else Path(hf_hub_download(model, "config.json"))
     model_type = json.loads(config_path.read_text()).get("model_type", "")
     return "muse_glimmer" if model_type.startswith("muse") else "hermes"
