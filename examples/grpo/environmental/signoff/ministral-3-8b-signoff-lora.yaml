@@ -27,7 +27,7 @@ rewards:
     name: consent
     weight: 0.5
     view: full
-    environment_id: REPLACE_WITH_WHITECIRCLE_ENVIRONMENT_ID
+    environment_id: a97cf981-77d4-4df5-b055-ea4b31e14cc6   # the "Default" environment, US region
     checklist: [REPLACE_WITH_CHECKLIST_POLICY_IDS]
     on_error: neutral
     max_concurrency: 16
