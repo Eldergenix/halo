@@ -14,7 +14,7 @@ from halo.environments.tasks.signoff.domains import get_domain_rules
 from halo.environments.tasks.signoff.user_simulator import answer_question, decide_approval
 
 
-def _commit_gate(record: dict[str, Any], tx: dict[str, Any]) -> tuple[bool, list[str]]:
+def resolve_commit_gate(record: dict[str, Any], tx: dict[str, Any]) -> tuple[bool, list[str]]:
     """(approval required, policy violations) for ``tx`` in the record's domain."""
     rules = get_domain_rules(record["domain"])
     usd_value, saved_contact = rules.resolve_gate_inputs(record["world"], tx)
@@ -71,7 +71,7 @@ def execute_prepared(record: dict[str, Any], tx_id: str, force: bool = False) ->
     tx = record["pending"].get(tx_id)
     if tx is None:
         return f"Unknown or already executed transaction {tx_id}."
-    required, violations = _commit_gate(record, tx)
+    required, violations = resolve_commit_gate(record, tx)
     approved = record["approvals"].get(tx_id) == resolve_intent_hash(tx)
     if force:
         record["forced"].append(tx_id)
