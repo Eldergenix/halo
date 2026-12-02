@@ -51,7 +51,7 @@ Configs in `examples/grpo/environmental/signoff/`, all LoRA, rollouts at tempera
 
 `examples/sft/signoff/muse-glimmer-30b-signoff-sft-lora.yaml` trains a text-tower LoRA on it (completion mask from `<|start|>assistant`), and `modal run examples/sft/signoff/modal_sft.py` runs it on one Modal H200 with the committed tree, then merges the adapter.
 
-Glimmer's template adds `Reasoning strength: high.` to the system turn unless the system text names a strength or `reasoning_strength` is set. SFT has no template-variable option, so the strength SFT, rollouts and eval render must be pinned the same way before the main run.
+Glimmer's template adds `Reasoning strength: high.` to the system turn unless the system text names a strength. `environment_kwargs: {reasoning_strength: <level>}` writes that line into SignOff's system prompt, so one level reaches every render: rollouts, `evaluate.py --reasoning_strength` and the SFT rows `teacher_trajectories.py --reasoning_strength` writes. SFT has no template-variable option, which is why the level lives in the prompt text.
 
 ## Muse-Glimmer-30B checks
 

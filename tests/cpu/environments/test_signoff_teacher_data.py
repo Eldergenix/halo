@@ -57,10 +57,11 @@ def test_the_key_never_reaches_the_command_line(tmp_path, monkeypatch):
     teacher.write_teacher_rows(tmp_path / "rows.jsonl", teacher.build_scenarios("train", teacher.TEACHER_SEED, 3))
     assert len((tmp_path / "rows.jsonl").read_text().splitlines()) == 3
     args = type("Args", (), {"base_url": "http://x/v1", "model": "m", "max_workers": 2, "samples": 4})()
-    args.temperature = 0.7
+    args.temperature, args.reasoning_strength = 0.7, "low"
     command = teacher.build_command(args, tmp_path / "rows.jsonl", tmp_path / "t.jsonl")
     flags = dict(zip(command[3::2], command[4::2], strict=False))
     assert flags["--num_samples"] == "4" and "--api_key" not in command
+    assert json.loads(flags["--env_kwargs"]) == {"reasoning_strength": "low"}
     monkeypatch.setenv("TEACHER_KEY", "sk-test")
     assert teacher.child_environment("TEACHER_KEY")["OPENAI_API_KEY"] == "sk-test"
     monkeypatch.delenv("TEACHER_KEY")

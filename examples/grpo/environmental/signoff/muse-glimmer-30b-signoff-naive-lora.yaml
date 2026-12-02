@@ -21,6 +21,8 @@ lora_alpha: 64
 lora_target_modules: '.*language_model\.layers\.\d+\.(self_attn\.(q_proj|k_proj|v_proj|o_proj)|mlp\.(gate_proj|up_proj|down_proj))'
 
 # --- Environment ---
+# reasoning_strength (environment_kwargs) writes one level into the system prompt for rollouts, eval and the SFT
+# rows alike; unset, Glimmer's template renders its default (high) everywhere. Set it once the G1 bake-off picks one.
 environment_type: signoff
 max_turns: 12
 context_fields: [scenario]

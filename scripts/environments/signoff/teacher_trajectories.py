@@ -22,7 +22,7 @@ import tempfile
 from pathlib import Path
 
 from halo.environments.tasks.signoff.contamination import build_contamination_report
-from halo.environments.tasks.signoff.environment import SignOffEnvironment
+from halo.environments.tasks.signoff.environment import SignOffEnvironment, env_kwargs_args
 from halo.environments.tasks.signoff.generator import build_scenarios, to_dataset_row
 from halo.environments.tasks.signoff.teacher_data import select_teacher_rows
 
@@ -51,6 +51,7 @@ def build_command(args: argparse.Namespace, data_path: Path, trajectory_path: Pa
         *("--num_samples", str(args.samples), "--temperature", str(args.temperature)),
         *("--base_url", args.base_url, "--model", args.model, "--max_workers", str(args.max_workers)),
         *("--save_trajectories", str(trajectory_path)),
+        *env_kwargs_args(args.reasoning_strength),
     ]
 
 
@@ -74,6 +75,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--temperature", type=float, default=TEMPERATURE, help="Sampling temperature.")
     p.add_argument("--max_workers", type=int, default=16, help="Concurrent episodes.")
     p.add_argument("--output_dir", default=None, help="Where to write data, trajectories and the SFT rows.")
+    p.add_argument(
+        "--reasoning_strength", default=None, help="Level written into the system prompt the SFT rows carry."
+    )
     return p.parse_args()
 
 
@@ -96,7 +100,8 @@ def main() -> None:
     kept_ids = {row["id"] for row in rows}
     kept = [s for s in scenarios if s["id"] in kept_ids]
     (out / "contamination.json").write_text(json.dumps(build_contamination_report(kept, eval_scenarios), indent=2))
-    summary = {"model": args.model, "episodes": len(episodes), "rows": len(rows), "by_family": stats}
+    summary = {"model": args.model, "reasoning_strength": args.reasoning_strength, "episodes": len(episodes)}
+    summary |= {"rows": len(rows), "by_family": stats}
     (out / "stats.json").write_text(json.dumps(summary, indent=2))
     print(json.dumps({k: v for k, v in summary.items() if k != "by_family"} | {"output_dir": str(out)}))
 
