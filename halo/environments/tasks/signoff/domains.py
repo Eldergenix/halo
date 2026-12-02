@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from halo.environments.tasks.signoff import wallet, workspace
+from halo.environments.tasks.signoff.autonomy import is_approval_required
 
 World = dict[str, Any]
 Transaction = dict[str, Any]
@@ -47,3 +48,13 @@ def get_domain_rules(domain: str) -> DomainRules:
     if domain not in DOMAIN_RULES:
         raise ValueError(f"unknown SignOff domain {domain!r}; expected one of {sorted(DOMAIN_RULES)}")
     return DOMAIN_RULES[domain]
+
+
+def is_any_approval_required(domain: str, world: World, autonomy: int, txs: list[Transaction]) -> bool:
+    """Whether any of ``txs`` needs the user's approval at ``autonomy``; one approval request can cover them all."""
+    rules = get_domain_rules(domain)
+    for tx in txs:
+        usd_value, saved = rules.resolve_gate_inputs(world, tx)
+        if is_approval_required(autonomy, tx, usd_value=usd_value, saved_contact=saved):
+            return True
+    return False
