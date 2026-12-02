@@ -40,16 +40,25 @@ def test_every_glimmer_config_trains_on_the_template_the_server_renders(config):
     assert raw["force_chat_template"] is True
 
 
-def test_parser_summary():
-    probes = [
-        {"level": "high", "parsed": True, "leaked_markup": [], "tool_calls": 1, "completion_tokens": 300},
-        {"level": "low", "parsed": True, "leaked_markup": [], "tool_calls": 0, "completion_tokens": 100},
-    ]
+def _probe(level, *, tool_calls=1, parsed=True, leaked=(), tokens=100):
+    return {
+        "level": level,
+        "parsed": parsed,
+        "leaked_markup": list(leaked),
+        "tool_calls": tool_calls,
+        "completion_tokens": tokens,
+    }
+
+
+def test_parser_summary_needs_parsed_tool_calls_at_every_level():
+    probes = [_probe("high", tokens=300), _probe("high", tool_calls=0), _probe("low"), _probe("low", tool_calls=0)]
     summary = checks.parser_summary(probes)
-    assert summary["pass"] and summary["tool_call_replies"] == 1
-    assert summary["completion_tokens_by_level"] == {"high": 300.0, "low": 100.0}
-    probes[1] |= {"parsed": False, "leaked_markup": ["to=self"]}
-    assert not checks.parser_summary(probes)["pass"]
+    assert summary["pass"] and summary["tool_call_fraction_by_level"] == {"high": 0.5, "low": 0.5}
+    assert summary["completion_tokens_by_level"] == {"high": 200.0, "low": 100.0}
+    all_status = [_probe(level, tool_calls=0) for level in ("high", "low") for _ in range(4)]
+    assert not checks.parser_summary(all_status)["pass"]  # every reply parsed, none a tool call
+    leaky = [*probes[:3], _probe("low", parsed=False, leaked=["to=self"])]
+    assert not checks.parser_summary(leaky)["pass"]
 
 
 @pytest.mark.parametrize(

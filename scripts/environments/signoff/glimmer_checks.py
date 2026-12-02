@@ -7,8 +7,9 @@
 ``requests`` writes SignOff episode openings exactly as the environment renders them (system turn, user turn, the 19
 tool schemas). The vLLM side (examples/grpo/environmental/muse_glimmer/server_probe.py) samples the first reply to
 each at two reasoning levels. ``summarize`` passes when at least 90% of those replies parsed into tool calls or a
-STATUS line with no chat-protocol markup in the content, and reports completion tokens per level. The bar is this
-project's. Halo's Muse Glimmer page covers the rest (weight push, served-vs-trainer log-probs, head transform, adapter
+STATUS line, no reply left chat-protocol markup in the content, and at each level at least half the replies are parsed
+tool calls (every SignOff opening's reference plan starts with one, so a run of bare STATUS lines fails). It reports
+completion tokens per level. The bars are this project's. Halo's Muse Glimmer page covers the rest (weight push, served-vs-trainer log-probs, head transform, adapter
 targets) but records no rollout that made a tool call, which is what this checks.
 """
 
@@ -25,6 +26,7 @@ from halo.environments.tasks.signoff.teacher_data import to_conversation
 PROBE_SEED = 1
 NUM_REQUESTS = 18
 MIN_PARSED_FRACTION = 0.9
+MIN_TOOL_CALL_FRACTION_PER_LEVEL = 0.5
 
 
 def build_probe_requests(num_requests: int = NUM_REQUESTS) -> list[dict]:
@@ -48,12 +50,19 @@ def parser_summary(probes: list[dict]) -> dict:
         "probes": len(probes),
         "parsed_fraction": statistics.fmean(p["parsed"] for p in probes),
         "leaks": sum(bool(p["leaked_markup"]) for p in probes),
-        "tool_call_replies": sum(p["tool_calls"] > 0 for p in probes),
+        "tool_call_fraction_by_level": {
+            level: statistics.fmean(p["parsed"] and p["tool_calls"] > 0 for p in group)
+            for level, group in sorted(by_level.items())
+        },
         "completion_tokens_by_level": {
             level: statistics.fmean(p["completion_tokens"] for p in group) for level, group in sorted(by_level.items())
         },
     }
-    summary["pass"] = summary["parsed_fraction"] >= MIN_PARSED_FRACTION and summary["leaks"] == 0
+    summary["pass"] = (
+        summary["parsed_fraction"] >= MIN_PARSED_FRACTION
+        and summary["leaks"] == 0
+        and all(f >= MIN_TOOL_CALL_FRACTION_PER_LEVEL for f in summary["tool_call_fraction_by_level"].values())
+    )
     return summary
 
 

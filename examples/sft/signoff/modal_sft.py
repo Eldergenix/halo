@@ -14,7 +14,8 @@ from pathlib import Path
 
 import modal
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+# Modal imports this file again inside the container, from /root, where neither the checkout nor git exists.
+REPO_ROOT = Path(__file__).resolve().parents[3] if modal.is_local() else Path("/")
 CONFIG = "examples/sft/signoff/muse-glimmer-30b-signoff-sft-lora.yaml"
 OUTPUT = "/mnt/halo/checkpoints/sft-signoff-glimmer-lora"
 MERGED = "/mnt/halo/checkpoints/sft-signoff-glimmer-merged"
@@ -34,7 +35,7 @@ app = modal.App("signoff-sft-glimmer")
 image = (
     modal.Image.from_registry("public.ecr.aws/whitecircle/halo:hopper-1.3.0")
     .entrypoint([])
-    .add_local_dir(_committed_tree(), "/signoff-code", copy=True)
+    .add_local_dir(_committed_tree() if modal.is_local() else "/signoff-code", "/signoff-code", copy=True)
     .run_commands(
         "rm -rf /workspace && cp -r /signoff-code /workspace && cd /workspace && uv pip install --system -e . --no-deps"
     )
