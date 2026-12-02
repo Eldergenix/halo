@@ -3,6 +3,7 @@
     MODAL_IMAGE_BUILDER_VERSION=2025.06 modal run examples/grpo/environmental/muse_glimmer/modal_checks.py
 
 The image builder version keeps Modal's runtime apart from the image's own Python (human-docs/modal.md).
+Run it with an interpreter that has Halo's dependencies: the local steps build and summarize through Halo.
 
 1. Locally: build the probe requests from SignOffEnvironment (scripts/environments/signoff/glimmer_checks.py).
 2. vLLM image: serve the model with its `muse_glimmer` tool and reasoning parsers and Halo's Glimmer chat template,

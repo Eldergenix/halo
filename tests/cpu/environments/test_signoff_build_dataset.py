@@ -27,6 +27,7 @@ def test_build_writes_splits_report_and_card(tmp_path, monkeypatch, capsys):
     assert json.loads(rows["eval"][0]["scenario"])["id"] == rows["eval"][0]["id"]
     report = json.loads((tmp_path / "contamination.json").read_text())
     assert report["eval"]["exact_repeats"] == 0 and report["eval"]["shared_entities"] == []
+    assert report["eval"]["shared_documents"] == 0
     card = (tmp_path / "README.md").read_text()
     assert "White Circle Halo Competition" in card and "trained with Halo" in card and "| eval | 60 |" in card
     assert json.loads(capsys.readouterr().out.strip())["train"] == 300

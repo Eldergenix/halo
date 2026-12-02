@@ -13,6 +13,7 @@
 # of HEAD, so nothing uncommitted or untracked) and freshly built data to private buckets, then submits both jobs.
 # Jobs bill per GPU-hour from the moment they start; cancel with `hf jobs cancel <id>`.
 #
+# The dataset is built locally: PYTHON (default python) must be an interpreter with Halo's dependencies installed.
 # Overrides: TRAINER_FLAVOR (e.g. rtx-pro-6000 for the Glimmer runs if the trainer fits 96 GB), TIMEOUT (default 8h),
 # MODEL (e.g. an SFT checkpoint path under /outputs for the main run), and EXTRA_TRAINER_ARGS (more --field=value).
 # The Glimmer and Ministral configs carry White Circle placeholders: fill environment_id and checklist first
@@ -80,7 +81,7 @@ STAGE="$(mktemp -d)"
 trap 'command rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE/code" "$STAGE/data/signoff"
 git archive --format=tar HEAD | tar -x -C "$STAGE/code"
-run python scripts/environments/signoff/build_dataset.py --output_dir "$STAGE/data/signoff"
+run "${PYTHON:-python}" scripts/environments/signoff/build_dataset.py --output_dir "$STAGE/data/signoff"
 run hf buckets create "${NS}/signoff-code" --private --exist-ok
 run hf buckets create "${NS}/signoff-data" --private --exist-ok
 run hf buckets create "${NS}/signoff-runs" --private --exist-ok

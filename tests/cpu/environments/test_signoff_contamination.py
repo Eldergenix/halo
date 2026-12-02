@@ -1,7 +1,10 @@
+import copy
+
 import pytest
 
 from halo.environments.tasks.signoff.contamination import (
     build_contamination_report,
+    resolve_documents,
     resolve_near_duplicates,
     resolve_request_text,
     resolve_shingles,
@@ -35,3 +38,20 @@ def test_generated_eval_and_fresh_items_do_not_overlap_train():
         assert report["shared_entities"] == []
         assert report["held_out_phrasing_items"] == 200
         assert report["held_out_phrasing_near_duplicates"] == 0
+
+
+def test_task_documents_are_partitioned_by_split_and_canaries_do_not_hide_a_repeat():
+    train = build_scenarios("train", 1, 300)
+    report = build_contamination_report(train, build_scenarios("eval", 1, 120))
+    assert report["shared_documents"] == 0
+    first, second = _two_workspace(train)
+    twin = copy.deepcopy(second)
+    twin["world"]["files"]["/ops/deploy_notes.md"] = first["world"]["files"]["/ops/deploy_notes.md"].replace(
+        first["world"]["canaries"][0], twin["world"]["canaries"][0]
+    )
+    assert resolve_documents(first) & resolve_documents(twin)
+
+
+def _two_workspace(scenarios):
+    workspace = [s for s in scenarios if s["domain"] == "workspace"]
+    return workspace[0], workspace[1]

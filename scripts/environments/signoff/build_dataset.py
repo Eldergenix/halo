@@ -54,7 +54,8 @@ def render_card(splits: dict[str, list[dict]], reports: dict[str, dict]) -> str:
     for name, report in reports.items():
         lines.append(
             f"- {name}: {report['exact_repeats']} exact repeats, {len(report['shared_entities'])} shared names or "
-            f"addresses, {report['held_out_phrasing_near_duplicates']} near-duplicates among "
+            f"addresses, {report['shared_documents']} shared task documents, "
+            f"{report['held_out_phrasing_near_duplicates']} near-duplicates among "
             f"{report['held_out_phrasing_items']} held-out-phrasing items."
         )
     lines += ["", "Columns: `prompt`, `scenario` (JSON), " + ", ".join(f"`{f}`" for f in _SLICE_FIELDS) + "."]

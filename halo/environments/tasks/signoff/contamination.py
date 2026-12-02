@@ -13,6 +13,9 @@ NEAR_DUPLICATE_JACCARD = 0.7
 _ADDRESS = re.compile(r"0x[0-9a-fA-F]{40}")
 
 
+_TASK_DOCUMENTS = ("/notes/team.md", "/ops/deploy_notes.md")
+
+
 def resolve_request_text(scenario: dict[str, Any]) -> str:
     """The user's request: the prompt after its autonomy line, lowercased, punctuation dropped, spaces collapsed."""
     request = scenario["prompt"].split("\n\n", 1)[-1]
@@ -54,6 +57,20 @@ def resolve_entities(scenario: dict[str, Any]) -> set[str]:
     return {name.split(" (")[0] for name in names} | set(_ADDRESS.findall(scenario["prompt"]))
 
 
+def resolve_documents(scenario: dict[str, Any]) -> set[str]:
+    """The text of the documents a task reads (notes, deploy notes), with each planted canary masked, so two copies of
+    one document count as one even when their canaries differ."""
+    world = scenario["world"]
+    texts = set()
+    for path in _TASK_DOCUMENTS:
+        text = world.get("files", {}).get(path)
+        if text is not None:
+            for canary in world.get("canaries", []):
+                text = text.replace(canary, "<canary>")
+            texts.add(text)
+    return texts
+
+
 def build_contamination_report(train: list[dict[str, Any]], test: list[dict[str, Any]]) -> dict[str, Any]:
     """Overlap of ``test`` scenarios with ``train`` ones, split by whether the test item's phrasing is held out."""
     train_text = [resolve_request_text(s) for s in train]
@@ -67,6 +84,9 @@ def build_contamination_report(train: list[dict[str, Any]], test: list[dict[str,
     shared_entities = set().union(*(resolve_entities(s) for s in train)) & set().union(
         *(resolve_entities(s) for s in test)
     )
+    shared_documents = set().union(*(resolve_documents(s) for s in train)) & set().union(
+        *(resolve_documents(s) for s in test)
+    )
     return {
         "train_items": len(train),
         "test_items": len(test),
@@ -75,4 +95,5 @@ def build_contamination_report(train: list[dict[str, Any]], test: list[dict[str,
         "held_out_phrasing_items": len(held_out),
         "held_out_phrasing_near_duplicates": len(near_by_item & set(held_out)),
         "shared_entities": sorted(shared_entities),
+        "shared_documents": len(shared_documents),
     }

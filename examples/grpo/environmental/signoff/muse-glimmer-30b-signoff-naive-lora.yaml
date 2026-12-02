@@ -57,7 +57,7 @@ scale_rewards_std_floor: 0.05   # sparse pass/fail objective; keeps a near-unifo
 per_device_train_batch_size: 2
 gradient_accumulation_steps: 32  # 64 episodes per step = 8 scenarios x 8 generations
 use_chunked_grpo_logprobs: true  # 202k-token vocabulary
-max_steps: 100           # half the main run's steps
+max_steps: 100           # compared with the main run's step-100 checkpoint, at equal training steps
 learning_rate: 1.0e-05
 lr_scheduler_type: constant_with_warmup
 warmup_steps: 10
