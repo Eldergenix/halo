@@ -1,0 +1,104 @@
+#!/usr/bin/env python
+"""Score one model on the SignOff eval set against an OpenAI-compatible endpoint, and print one JSON report.
+
+    python scripts/environments/signoff/evaluate.py --model <served model> \\
+        --base_url http://localhost:8000/v1 --seeds 0,1,2
+
+Builds the eval items from the seeded generator, runs Halo's eval_env once per seed with the same sampling settings,
+re-grades the saved trajectories and reports means with bootstrap intervals, pass^k and the held-out-phrasing split.
+Halo's eval takes no sampling seed, so each seed is one independent sampling run. Outputs go outside the repository.
+"""
+
+import argparse
+import json
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from halo.environments.tasks.signoff.eval_summary import grade_saved_episode, summarize_runs
+from halo.environments.tasks.signoff.generator import build_scenarios, to_dataset_row
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+EVAL_SEED = 1
+EVAL_ITEMS = 600
+TEMPERATURE = 0.7
+TOP_P = 0.95
+
+
+def write_eval_rows(path: Path, num_items: int) -> None:
+    with path.open("w") as fh:
+        for scenario in build_scenarios("eval", EVAL_SEED, num_items):
+            fh.write(
+                json.dumps(to_dataset_row(scenario) | {"id": scenario["id"], "family": scenario["family"]}) + "\n"
+            )
+
+
+def build_eval_env_command(args: argparse.Namespace, data_path: Path, trajectory_path: Path) -> list[str]:
+    return [
+        sys.executable,
+        "-m",
+        "scripts.environments.inference.eval_env",
+        "--env_type",
+        "signoff",
+        "--dataset",
+        str(data_path),
+        "--context_fields",
+        "scenario",
+        "--id_field",
+        "id",
+        "--group_by",
+        "family",
+        "--num_examples",
+        "0",
+        "--temperature",
+        str(TEMPERATURE),
+        "--top_p",
+        str(TOP_P),
+        "--base_url",
+        args.base_url,
+        "--model",
+        args.model,
+        "--max_workers",
+        str(args.max_workers),
+        "--save_trajectories",
+        str(trajectory_path),
+    ]
+
+
+def read_graded_episodes(trajectory_path: Path) -> list[dict]:
+    with trajectory_path.open() as fh:
+        records = [json.loads(line) for line in fh]
+    return [grade_saved_episode(r) for r in records if r.get("type") == "episode" and r.get("trajectory")]
+
+
+def parse_args() -> argparse.Namespace:
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("--model", required=True, help="Model name the endpoint serves.")
+    p.add_argument("--base_url", default="http://localhost:8000/v1", help="OpenAI-compatible base URL.")
+    p.add_argument("--seeds", default="0,1,2", help="Comma-separated run seeds; one sampling run each.")
+    p.add_argument("--num_items", type=int, default=EVAL_ITEMS, help="Eval items (default: %(default)s).")
+    p.add_argument("--max_workers", type=int, default=32, help="Concurrent episodes.")
+    p.add_argument("--output_dir", default=None, help="Where to write data, trajectories and the report.")
+    return p.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
+    out = Path(args.output_dir or tempfile.mkdtemp(prefix="signoff-eval-"))
+    out.mkdir(parents=True, exist_ok=True)
+    data_path = out / "eval.jsonl"
+    write_eval_rows(data_path, args.num_items)
+    runs = {}
+    for seed in (int(s) for s in args.seeds.split(",")):
+        trajectory_path = out / f"trajectories-seed{seed}.jsonl"
+        subprocess.run(build_eval_env_command(args, data_path, trajectory_path), cwd=REPO_ROOT, check=True)
+        runs[seed] = read_graded_episodes(trajectory_path)
+    report = {"model": args.model, "eval_seed": EVAL_SEED, "temperature": TEMPERATURE, "top_p": TOP_P}
+    report |= summarize_runs(runs)
+    (out / "report.json").write_text(json.dumps(report, indent=2))
+    print(json.dumps(report, indent=2))
+
+
+if __name__ == "__main__":
+    main()

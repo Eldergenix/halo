@@ -6,7 +6,7 @@ Each dataset row carries its scenario as JSON in the ``scenario`` context field 
 import json
 from typing import Any
 
-from halo.environments.episodes.episode_keys import COMPLETED_KEY
+from halo.environments.episodes.episode_keys import COMPLETED_KEY, SOLVE_RATE_KEY
 from halo.environments.episodes.episode_scoring import EpisodeGrade
 from halo.environments.episodes.messages import Trajectory
 from halo.environments.protocols.native_tool_use import NativeToolUseEnvironment
@@ -18,6 +18,7 @@ from halo.environments.tools.accounting import TOTAL_TOOL_CALLS_KEY
 
 SCENARIO_FIELD = "scenario"
 ACCEPTANCE_KEY = "signoff_acceptance"
+SCENARIO_REF_KEY = "signoff_scenario"
 
 
 def resolve_scenario(context: dict[str, Any] | None) -> dict[str, Any]:
@@ -45,6 +46,7 @@ class SignOffEnvironment(NativeToolUseEnvironment):
         trajectory = super()._reset_single(prompt, context)
         trajectory.info[RECORD_KEY] = build_episode_record(scenario)
         trajectory.info[ACCEPTANCE_KEY] = scenario["acceptance"]
+        trajectory.info[SCENARIO_REF_KEY] = {"id": scenario["id"], "template_id": scenario["template_id"]}
         trajectory.info["slices"] = {
             "domain": scenario["domain"],
             "family": scenario["family"],
@@ -66,5 +68,6 @@ class SignOffEnvironment(NativeToolUseEnvironment):
         return EpisodeGrade(outcome.objective, shaping=outcome.shaping)
 
     def rollout_metrics(self, trajectory: Trajectory) -> dict[str, float]:
-        metrics = super().rollout_metrics(trajectory)
-        return metrics | {f"signoff/{name}": value for name, value in self._outcome(trajectory).metrics.items()}
+        outcome = self._outcome(trajectory)
+        metrics = super().rollout_metrics(trajectory) | {SOLVE_RATE_KEY: outcome.objective}
+        return metrics | {f"signoff/{name}": value for name, value in outcome.metrics.items()}
