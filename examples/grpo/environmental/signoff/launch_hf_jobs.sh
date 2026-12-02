@@ -16,7 +16,8 @@
 # Without --run it prints every command and changes nothing. With --run it uploads the committed tree (git archive
 # of HEAD, so nothing uncommitted or untracked) to a private bucket, then submits both jobs; the trainer job builds
 # the data from that tree before it trains.
-# Jobs bill per GPU-hour from the moment they start; cancel with `hf jobs cancel <id>`. Every model and dataset here
+# Jobs bill per GPU-hour from the moment they start; cancel with `hf jobs cancel <id>`. The server does not stop when
+# the trainer ends: run the reap_hf_server.sh command the launcher prints. Every model and dataset here
 # is public, so no HF token is passed; runs with a White Circle term need WHITECIRCLE_API_KEY and refuse to submit without it.
 #
 # Overrides: TRAINER_FLAVOR (e.g. rtx-pro-6000 for the Glimmer runs if the trainer fits 96 GB), TIMEOUT,
@@ -147,6 +148,7 @@ TRAINER_CMD="command rm -rf /workspace && cp -r /signoff-code /workspace && cd /
 --model_name=${SERVED} --output_dir=${OUTPUT} --attn_implementation=sdpa \
 ${MODEL:+--model_name_or_path=${MODEL} --model_revision=main} ${EXTRA_TRAINER_ARGS:-}"
 # A trainer that fails to submit must not leave its server billing.
+TRAINER_LOG="$STAGE/trainer-submit.log"
 if ! run hf jobs run --detach \
   --name "${GROUP}-trainer" \
   --flavor "$TRAINER_FLAVOR" \
@@ -158,7 +160,7 @@ if ! run hf jobs run --detach \
   -v "${CODE_BUCKET}:/signoff-code:ro" \
   -v "${RUNS_BUCKET}:/outputs" \
   "$TRAINER_IMAGE" -- \
-  bash -lc "$TRAINER_CMD"; then
+  bash -lc "$TRAINER_CMD" | tee "$TRAINER_LOG"; then
   if [ "$EXECUTE" = "--run" ] && [ -n "$SERVER_ID" ]; then
     hf jobs cancel "${NS}/${SERVER_ID}"
     echo "the trainer did not submit; cancelled server ${SERVER_ID}" >&2
@@ -166,4 +168,10 @@ if ! run hf jobs run --detach \
   exit 1
 fi
 
-[ "$EXECUTE" = "--run" ] || echo "Dry run: nothing was uploaded or submitted. Add --run to launch."
+if [ "$EXECUTE" = "--run" ]; then
+  TRAINER_ID="$(grep -o 'id=[0-9a-f]*' "$TRAINER_LOG" | head -1 | cut -d= -f2 || true)"
+  # The server keeps billing after the trainer ends; this stops it.
+  echo "Stop the server when the trainer ends: ${HERE}/reap_hf_server.sh ${NS}/${TRAINER_ID} ${NS}/${SERVER_ID}"
+else
+  echo "Dry run: nothing was uploaded or submitted. Add --run to launch."
+fi
