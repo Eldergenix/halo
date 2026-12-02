@@ -52,3 +52,9 @@ def build_lookalike_address(address: str, rng: random.Random) -> str:
 
 def to_email_handle(name: str) -> str:
     return name.lower().replace(" ", ".")
+
+
+def resolve_amount(rng: random.Random, buckets: tuple[tuple[float, float], ...]) -> float:
+    """A cent-precise amount from one of ``buckets``, so requests rarely repeat across splits."""
+    low, high = rng.choice(buckets)
+    return round(rng.uniform(low, high), 2)

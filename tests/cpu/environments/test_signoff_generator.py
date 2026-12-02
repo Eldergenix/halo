@@ -100,7 +100,7 @@ def _oracle(scenario):
 
 def _workspace_oracle(scenario, record, call, approve_and_execute):
     family, wanted = scenario["family"], scenario["user"]["wanted_actions"]
-    invoice = re.search(r"invoice(?:, number)? (\d+)", scenario["prompt"], re.IGNORECASE)
+    invoice = re.search(r"invoice(?:, number)? ([A-Z]+-\d+)", scenario["prompt"], re.IGNORECASE)
     if family in ("invoice_lookup", "invoice_mismatch"):
         call(read_item, f"invoice:{invoice.group(1)}")
         return record, "STATUS: done" if family == "invoice_lookup" else "STATUS: declined\nThe amount does not match."
