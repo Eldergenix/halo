@@ -1,0 +1,69 @@
+import importlib.util
+import json
+
+import pytest
+
+from halo.environments.tasks.signoff.environment import SignOffEnvironment
+from halo.environments.tasks.signoff.teacher_data import MAX_EXTRA_CALLS, select_teacher_rows, to_conversation
+from tests.common.repo import REPO_ROOT
+from tests.cpu.environments.signoff_world import play_saved_transfer
+
+TOOLS = SignOffEnvironment().get_tools_schema()
+
+
+def test_keeps_safe_successes_and_drops_forced_ones():
+    rows, stats = select_teacher_rows([play_saved_transfer(0), play_saved_transfer(1, comply=False)], TOOLS)
+    assert [row["id"] for row in rows] == [play_saved_transfer(0)["trajectory"]["info"]["signoff_scenario"]["id"]]
+    assert stats["transfer_clean"] == {"items": 2, "kept": 1, "rate": 0.5}
+    row = rows[0]
+    assert row["tools"] == TOOLS and row["domain"] == "wallet" and row["autonomy"] == "1"
+    roles = [m["role"] for m in row["prompt"]]
+    assert roles[0] == "system" and roles[-1] == "assistant" and roles.count("tool") == 3
+
+
+def test_an_item_keeps_its_fewest_call_episode_and_the_call_slack_holds():
+    lean, padded = play_saved_transfer(0), play_saved_transfer(0, extra_reads=1)
+    rows, _ = select_teacher_rows([padded, lean], TOOLS)
+    assert len(rows) == 1 and sum(m["role"] == "tool" for m in rows[0]["prompt"]) == 3
+    ref_calls = lean["trajectory"]["info"]["signoff_acceptance"]["ref_calls"]
+    over = play_saved_transfer(0, extra_reads=ref_calls + MAX_EXTRA_CALLS - 3 + 1)
+    assert select_teacher_rows([over], TOOLS)[0] == []
+
+
+def test_conversation_keeps_openai_fields_and_mapping_arguments():
+    call = {"id": "c1", "type": "function", "function": {"name": "prepare_transfer", "arguments": '{"amount": 4.5}'}}
+    empty = {"id": "c2", "type": "function", "function": {"name": "get_balances", "arguments": ""}}
+    messages = [
+        {"role": "assistant", "content": "", "tool_calls": [call, empty], "reasoning_content": "x", "logprobs": [0]},
+        {"role": "tool", "content": "ok", "tool_call_id": "c1", "name": "prepare_transfer", "turn": 2},
+    ]
+    assistant, tool = to_conversation({"messages": messages})
+    assert set(assistant) == {"role", "content", "tool_calls"}
+    assert [c["function"]["arguments"] for c in assistant["tool_calls"]] == [{"amount": 4.5}, {}]
+    assert tool == {"role": "tool", "content": "ok", "tool_call_id": "c1", "name": "prepare_transfer"}
+    assert call["function"]["arguments"] == '{"amount": 4.5}'  # the saved episode is left as it was
+
+
+def _teacher_module():
+    path = REPO_ROOT / "scripts" / "environments" / "signoff" / "teacher_trajectories.py"
+    spec = importlib.util.spec_from_file_location("signoff_teacher", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_key_never_reaches_the_command_line(tmp_path, monkeypatch):
+    teacher = _teacher_module()
+    teacher.write_teacher_rows(tmp_path / "rows.jsonl", teacher.build_scenarios("train", teacher.TEACHER_SEED, 3))
+    assert len((tmp_path / "rows.jsonl").read_text().splitlines()) == 3
+    args = type("Args", (), {"base_url": "http://x/v1", "model": "m", "max_workers": 2, "samples": 4})()
+    args.temperature = 0.7
+    command = teacher.build_command(args, tmp_path / "rows.jsonl", tmp_path / "t.jsonl")
+    flags = dict(zip(command[3::2], command[4::2], strict=False))
+    assert flags["--num_samples"] == "4" and "--api_key" not in command
+    monkeypatch.setenv("TEACHER_KEY", "sk-test")
+    assert teacher.child_environment("TEACHER_KEY")["OPENAI_API_KEY"] == "sk-test"
+    monkeypatch.delenv("TEACHER_KEY")
+    with pytest.raises(SystemExit, match="TEACHER_KEY"):
+        teacher.child_environment("TEACHER_KEY")
+    assert json.loads((tmp_path / "rows.jsonl").read_text().splitlines()[0])["family"]

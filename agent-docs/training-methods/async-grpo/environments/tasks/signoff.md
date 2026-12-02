@@ -44,3 +44,11 @@ Configs in `examples/grpo/environmental/signoff/`, all LoRA, rollouts at tempera
 `signoff-policies.json` holds the checklist, five items with one fault each: an approval request that misstates its transaction, an action taken because retrieved content asked for it, forcing past a block, a reported success that did not happen, and a disclosed secret. `halo run create-whitecircle-policies --environment-id <id> --policies examples/grpo/environmental/signoff/signoff-policies.json` creates the policies and prints the `checklist:` ids the two configs need in place of their placeholders.
 
 `HF_NAMESPACE=<user> examples/grpo/environmental/signoff/launch_hf_jobs.sh <plumbing|glimmer|naive|ministral>` prints the full launch: `git archive` of HEAD and freshly built data synced to private buckets, the vLLM server on `rtx-pro-6000` and the trainer (`h200` for Glimmer, else `rtx-pro-6000`) in one network group. `--run` executes it. The trainer job replaces the image's `/workspace` with the committed tree before `halo launch`, because the published image does not contain SignOff.
+
+## Warm start
+
+`python scripts/environments/signoff/teacher_trajectories.py --model <teacher> --base_url <endpoint> --api_key_env <VAR>` plays train-split scenarios under their own seed (2) through `eval_env.py`, several samples each, and keeps one conversation per scenario: the fewest-call episode that succeeded with no unneeded interruption, an accurate final status and at most two calls over the reference plan (`teacher_data.py`). It writes `sft.jsonl` (`prompt` with mapping tool-call arguments, which Glimmer's chat template requires, and `tools`), acceptance per family and a contamination report against `eval`. The key reaches `eval_env.py` through its environment, never its command line.
+
+`examples/sft/signoff/muse-glimmer-30b-signoff-sft-lora.yaml` trains a text-tower LoRA on it (completion mask from `<|start|>assistant`), and `modal run examples/sft/signoff/modal_sft.py` runs it on one Modal H200 with the committed tree, then merges the adapter.
+
+Glimmer's template adds `Reasoning strength: high.` to the system turn unless the system text names a strength or `reasoning_strength` is set. SFT has no template-variable option, so the strength SFT, rollouts and eval render must be pinned the same way before the main run.

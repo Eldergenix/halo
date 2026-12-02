@@ -1,0 +1,44 @@
+# SignOff warm start: LoRA SFT of Muse-Glimmer-30B on teacher episodes that passed the SignOff grade
+# (scripts/environments/signoff/teacher_trajectories.py writes sft.jsonl: a `prompt` conversation and its `tools`).
+# One H200 on Modal: examples/sft/signoff/modal_sft.py. The env-GRPO main run starts from the merged result.
+#
+# Glimmer's chat template opens every assistant turn with `<|start|>assistant` and lets the model write the
+# recipient (` to=<tool>` or ` to=user`), so the completion mask (on by default) starts there. Tool-call arguments
+# must be mappings; the teacher script writes them that way.
+
+model_name_or_path: meta-models/Muse-Glimmer-30B
+attn_implementation: sdpa
+use_liger_kernel: false               # no Liger applier for this model class
+
+dataset:
+- /mnt/halo/signoff-teacher/sft.jsonl
+tools_field: tools
+test_size: 0.02
+assistant_message_template: "<|start|>assistant"
+
+# --- LoRA (text tower only, the regex the env-GRPO configs use) ---
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_target_modules: '.*language_model\.layers\.\d+\.(self_attn\.(q_proj|k_proj|v_proj|o_proj)|mlp\.(gate_proj|up_proj|down_proj))'
+
+per_device_train_batch_size: 2
+gradient_accumulation_steps: 16       # 32 conversations per step on one GPU
+num_train_epochs: 2.0
+learning_rate: 1.0e-04
+lr_scheduler_type: cosine
+warmup_steps: 20
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+max_length: 8192                      # 19 tool schemas in the system turn plus up to 12 turns
+packing: false
+
+output_dir: checkpoints/sft-signoff-glimmer-lora   # modal_sft.py points it at the Modal volume
+eval_strategy: steps
+eval_steps: 50
+save_steps: 50
+save_total_limit: 2
+save_only_model: true
+logging_steps: 1
+logging_first_step: true
+report_to: []

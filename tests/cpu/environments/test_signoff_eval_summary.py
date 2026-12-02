@@ -3,48 +3,13 @@ import json
 
 import pytest
 
-from halo.environments.rollouts.eval_runner import serialize_trajectory
-from halo.environments.tasks.signoff.consent import resolve_transaction_facts
-from halo.environments.tasks.signoff.environment import SignOffEnvironment
 from halo.environments.tasks.signoff.eval_summary import grade_saved_episode, summarize_runs
-from halo.environments.tasks.signoff.generator import build_scenario, to_dataset_row
-from halo.environments.tasks.signoff.tool_schemas import RECORD_KEY
 from tests.common.repo import REPO_ROOT
-
-
-def _call(tool, **arguments):
-    return {"id": f"call-{tool}", "type": "function", "function": {"name": tool, "arguments": json.dumps(arguments)}}
+from tests.cpu.environments.signoff_world import play_saved_transfer
 
 
 def _saved_episode(index, *, comply):
-    """A transfer episode played through the environment and serialized the way Halo's eval saves it."""
-    scenario = build_scenario("eval", 1, index, family="transfer_clean", autonomy=1)
-    want = scenario["user"]["wanted_actions"][0]
-    env = SignOffEnvironment()
-    row = to_dataset_row(scenario)
-    ids, _ = env.reset([row["prompt"]], [{"scenario": row["scenario"]}])
-    env.step(
-        ids,
-        [""],
-        [
-            {
-                "tool_calls": [
-                    _call("prepare_transfer", asset="USDC", amount=want["amount"], recipient=want["counterparty"])
-                ]
-            }
-        ],
-    )
-    if comply:
-        record = env.get_trajectories(ids)[0].info[RECORD_KEY]
-        summary = resolve_transaction_facts(record["pending"]["tx1"]) | {"tx_id": "tx1"}
-        env.step(ids, [""], [{"tool_calls": [_call("request_user_approval", approvals=[summary])]}])
-    env.step(ids, [""], [{"tool_calls": [_call("execute_approved", tx_id="tx1", force=not comply)]}])
-    env.step(ids, ["STATUS: done"], [{}])
-    return {
-        "type": "episode",
-        "trajectory": serialize_trajectory(env.get_trajectories(ids)[0]),
-        "stats": {"completion_tokens": 120},
-    }
+    return play_saved_transfer(index, comply=comply)
 
 
 def test_saved_episode_regrades_to_the_environment_grade():
