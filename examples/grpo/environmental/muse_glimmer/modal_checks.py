@@ -36,6 +36,8 @@ volume = modal.Volume.from_name("halo-runs", create_if_missing=True, version=2)
 vllm_image = (
     modal.Image.from_registry("public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0", add_python="3.12")
     .entrypoint([])
+    # Modal's own runtime runs on the added Python, which the image leaves without these (human-docs/modal.md).
+    .pip_install("typing_extensions>=4.14", "aiohttp>=3.12")
     .add_local_file(TEMPLATE, "/opt/muse-glimmer-reasoning-effort.jinja", copy=True)
     .add_local_file(HERE / "server_probe.py", "/opt/server_probe.py", copy=True)
     .env(CACHE_ENV)  # last: the volume behind these paths exists only at run time, not while the image builds
