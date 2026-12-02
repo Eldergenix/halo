@@ -36,7 +36,8 @@ rewards:
   - source: environment
 
 # --- Rollouts ---
-rollout_actor_budget: 64
+rollout_actor_budget: 32
+max_concurrent_rollouts: 32   # 32 episodes in flight: 4 scenarios x 8; the smoke measured 16 at ~15.6 s an episode
 rollout_temperature: 1.0      # sample at 1.0 so the trainer's log-probs match the sampler's
 rollout_max_tokens: 4096          # Glimmer's first replies average 450 tokens at high (glimmer check)
 # Generated tokens only; tool outputs add context without spending it. No turn starts with less than one full turn
@@ -63,19 +64,19 @@ scale_rewards_std_floor: 0.05   # sparse pass/fail objective; keeps a near-unifo
 # One row per micro-batch: Halo forwards turn rows one per backbone call only at batch size 1 (else every row
 # costs the batch's padded width), and two padded rows ran a single H200 out of memory at smoke step 4.
 per_device_train_batch_size: 1
-gradient_accumulation_steps: 64  # 64 episodes per step = 8 scenarios x 8 generations
+gradient_accumulation_steps: 32  # 32 episodes per step = 4 scenarios x 8 generations
 max_train_row_tokens: 12288     # a turn row past this leaves the batch (sampling/rows_over_cap_frac)
 use_chunked_grpo_logprobs: true  # 202k-token vocabulary
-max_steps: 100           # compared with the main run's step-100 checkpoint, at equal training steps
+max_steps: 20            # compared with the main run's step-20 checkpoint: same 640 episodes and optimizer steps
 learning_rate: 1.0e-05
 lr_scheduler_type: constant_with_warmup
-warmup_steps: 10
+warmup_steps: 4
 gradient_checkpointing_kwargs:
   use_reentrant: false
 
 # --- Output ---
 output_dir: checkpoints/signoff-glimmer-naive   # launch_hf_jobs.sh points it at the mounted bucket
-save_steps: 25
+save_steps: 5                  # a timeout is a spending cap, not a save: at most ~42 min unsaved
 save_total_limit: 4
 save_only_model: true
 logging_steps: 1

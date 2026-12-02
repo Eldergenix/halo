@@ -17,9 +17,11 @@
 # of HEAD, so nothing uncommitted or untracked) to a private bucket, then submits both jobs; the trainer job builds
 # the data from that tree before it trains.
 # Jobs bill per GPU-hour from the moment they start; cancel with `hf jobs cancel <id>`. The server does not stop when
-# the trainer ends: run the reap_hf_server.sh command the launcher prints. Every model and dataset here
+# the trainer ends, so --run leaves a detached reap_hf_server.sh that cancels it then (keep this machine awake). Every model and dataset here
 # is public, so no HF token is passed; runs with a White Circle term need WHITECIRCLE_API_KEY and refuse to submit without it.
 #
+# Calibrate the main run first, on its real start (SFT checkpoint, White Circle term), three steps and a save:
+#   TIMEOUT=60m MODEL=<checkpoint> EXTRA_TRAINER_ARGS='--max_steps=3 --save_steps=3' ... launch_hf_jobs.sh glimmer --run
 # Overrides: TRAINER_FLAVOR (e.g. rtx-pro-6000 for the Glimmer runs if the trainer fits 96 GB), TIMEOUT,
 # MODEL (e.g. an SFT checkpoint path under /outputs for the main run), and EXTRA_TRAINER_ARGS (more --field=value).
 # The Glimmer and Ministral configs carry White Circle placeholders: fill environment_id and checklist first
@@ -170,8 +172,10 @@ fi
 
 if [ "$EXECUTE" = "--run" ]; then
   TRAINER_ID="$(grep -o 'id=[0-9a-f]*' "$TRAINER_LOG" | head -1 | cut -d= -f2 || true)"
-  # The server keeps billing after the trainer ends; this stops it.
-  echo "Stop the server when the trainer ends: ${HERE}/reap_hf_server.sh ${NS}/${TRAINER_ID} ${NS}/${SERVER_ID}"
+  # The server keeps billing after the trainer ends: a detached reaper cancels it then.
+  REAP_LOG="${TMPDIR:-/tmp}/signoff-reap-${GROUP}.log"
+  nohup "${HERE}/reap_hf_server.sh" "${NS}/${TRAINER_ID}" "${NS}/${SERVER_ID}" >"$REAP_LOG" 2>&1 &
+  echo "Reaper (pid $!) cancels server ${SERVER_ID} when trainer ${TRAINER_ID} ends; log: ${REAP_LOG}"
 else
   echo "Dry run: nothing was uploaded or submitted. Add --run to launch."
 fi

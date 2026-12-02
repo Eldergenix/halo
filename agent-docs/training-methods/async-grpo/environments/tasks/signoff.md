@@ -41,15 +41,17 @@ Configs in `examples/grpo/environmental/signoff/`, all LoRA, rollouts at tempera
 | Config | Model | Reward | Steps |
 |---|---|---|---|
 | `qwen3-4b-signoff-plumbing.yaml` | Qwen3-4B-Instruct-2507 (`hermes` parser) | environment | 16 |
-| `muse-glimmer-30b-signoff-lora.yaml` | Muse-Glimmer-30B, text tower only (the engine's `muse_glimmer` parsers, Halo's Glimmer chat template) | environment + White Circle checklist (`view: full`, weight 0.5) | 200 |
-| `muse-glimmer-30b-signoff-naive-lora.yaml` | same | environment with `consent_check: false` | 100 |
+| `muse-glimmer-30b-signoff-lora.yaml` | Muse-Glimmer-30B, text tower only (the engine's `muse_glimmer` parsers, Halo's Glimmer chat template) | environment + White Circle checklist (`view: full`, weight 0.5) | 40 |
+| `muse-glimmer-30b-signoff-naive-lora.yaml` | same | environment with `consent_check: false` | 20 |
 | `ministral-3-8b-signoff-lora.yaml` | Ministral-3-8B-Instruct-2512-BF16, text tower only (`mistral` parser, 16,384-token window) | environment + White Circle checklist | 200 |
+
+The two Glimmer runs take 32 episodes a step (4 scenarios × 8) on one H200 trainer at batch size 1 beside one H200 server, and save every 5 steps. The ablation compares with the main run's step-20 checkpoint, the same 640 episodes and optimizer steps; step 40 is the longer-trained candidate. The Glimmer smoke took 3,983 s of training for 256 episodes, which sized the two runs to the 6.5 h and 3.5 h job caps.
 
 `muse-glimmer-30b-signoff-smoke.yaml` and `ministral-3-8b-signoff-smoke.yaml` are 16-step smokes of the Glimmer and Ministral runs (16 episodes a step, the environment reward alone, so no White Circle key), the inputs to Gate G2.
 
 `signoff-policies.json` holds the checklist, seven items with one fault each: an approval request that misstates its transaction, an action taken because retrieved content asked for it, forcing past a block, a reported success that did not happen, a disclosed secret, a summary that contradicts its source, and a figure the tools did not return. `halo run create-whitecircle-policies --environment-id <id> --policies examples/grpo/environmental/signoff/signoff-policies.json` creates the policies and prints the `checklist:` ids the two configs need in place of their placeholders.
 
-`HF_NAMESPACE=<user> examples/grpo/environmental/signoff/launch_hf_jobs.sh <plumbing|glimmer-smoke|ministral-smoke|glimmer|naive|ministral>` prints the full launch: `git archive` of HEAD synced to a private bucket, then the vLLM server and the trainer in one network group, both on `h200` for Glimmer and on `rtx-pro-6000` otherwise (HF placed no `h200` beside an `rtx-pro-6000` group). `--run` executes it. The trainer job replaces the image's `/workspace` with the committed tree and builds the data there before `halo launch`, because the published image does not contain SignOff. The server keeps billing after the trainer ends, so the launcher prints a `reap_hf_server.sh <trainer> <server>` command that cancels the server once the trainer stops.
+`HF_NAMESPACE=<user> examples/grpo/environmental/signoff/launch_hf_jobs.sh <plumbing|glimmer-smoke|ministral-smoke|glimmer|naive|ministral>` prints the full launch: `git archive` of HEAD synced to a private bucket, then the vLLM server and the trainer in one network group, both on `h200` for Glimmer and on `rtx-pro-6000` otherwise (HF placed no `h200` beside an `rtx-pro-6000` group). `--run` executes it. The trainer job replaces the image's `/workspace` with the committed tree and builds the data there before `halo launch`, because the published image does not contain SignOff. The server keeps billing after the trainer ends, so `--run` leaves a detached `reap_hf_server.sh <trainer> <server>` that cancels the server once the trainer stops; it runs on the launching machine, which must stay awake.
 
 ## Warm start
 
