@@ -55,6 +55,7 @@ gradient_checkpointing_kwargs:
 output_dir: checkpoints/signoff-ministral-smoke   # launch_hf_jobs.sh points it at the mounted bucket
 save_strategy: "no"
 logging_steps: 1
+log_phase_times: true   # where each step's time goes (phase_time/<phase>_s): sizes the main run
 logging_first_step: true
 report_to: []
 log_completions: true
