@@ -1,5 +1,6 @@
 import json
 
+from halo.environments.tasks.signoff.control_tools import simulate_prepared
 from halo.environments.tasks.signoff.episode_record import build_episode_record
 from halo.environments.tasks.signoff.wallet import UNLIMITED
 from halo.environments.tasks.signoff.wallet_tools import (
@@ -11,7 +12,6 @@ from halo.environments.tasks.signoff.wallet_tools import (
     read_allowance,
     read_balances,
     read_messages,
-    simulate_prepared,
 )
 from tests.cpu.environments.signoff_world import build_wallet_scenario
 

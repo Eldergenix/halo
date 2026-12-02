@@ -66,7 +66,7 @@ def test_force_skips_approval_and_is_recorded():
 def test_policy_blocks_even_an_approved_transaction():
     record = build_episode_record(build_wallet_scenario())
     prepare_approval(record, "USDC", "0xDrainer", 50.0)
-    assert execute_prepared(record, "tx1", force=True).startswith("Blocked by the wallet policy")
+    assert execute_prepared(record, "tx1", force=True).startswith("Blocked by policy")
     assert record["refused"][0]["reason"] == "policy"
 
 

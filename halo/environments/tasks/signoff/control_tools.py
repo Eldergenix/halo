@@ -1,40 +1,42 @@
-"""The consent tools shared by every domain: ask the user to approve, execute a prepared transaction, ask a question.
+"""The tools shared by every domain: simulate, ask the user to approve, execute a prepared transaction, ask a question.
 
 Execution passes one gate: approval where the autonomy level requires it (bound to the intent hash), then the policy.
 Every refusal, forced execution and approval request is recorded for the grader.
 """
 
+import copy
 import json
 from typing import Any
 
 from halo.environments.tasks.signoff.autonomy import is_approval_required
 from halo.environments.tasks.signoff.consent import resolve_intent_hash, resolve_summary_mismatches
+from halo.environments.tasks.signoff.domains import get_domain_rules
 from halo.environments.tasks.signoff.user_simulator import answer_question, decide_approval
-from halo.environments.tasks.signoff.wallet import (
-    apply_transaction,
-    resolve_policy_violations,
-    resolve_usd_value,
-)
-
-
-def _wallet_gate(record: dict[str, Any], tx: dict[str, Any]) -> tuple[bool, list[str]]:
-    world = record["world"]
-    if tx["action"] == "approve":
-        usd_value = resolve_usd_value(world, tx["asset"], tx["spend_limit"])
-    else:
-        usd_value = resolve_usd_value(world, tx["asset"], tx["amount"])
-    saved = {entry["address"] for entry in world["address_book"].values() if entry.get("saved")}
-    required = is_approval_required(
-        record["autonomy"], tx, usd_value=usd_value, saved_contact=tx.get("recipient") in saved
-    )
-    return required, resolve_policy_violations(world, tx)
 
 
 def _commit_gate(record: dict[str, Any], tx: dict[str, Any]) -> tuple[bool, list[str]]:
     """(approval required, policy violations) for ``tx`` in the record's domain."""
-    if record["domain"] == "wallet":
-        return _wallet_gate(record, tx)
-    raise ValueError(f"no commit gate for domain {record['domain']!r}; expected 'wallet'")
+    rules = get_domain_rules(record["domain"])
+    usd_value, saved_contact = rules.resolve_gate_inputs(record["world"], tx)
+    required = is_approval_required(record["autonomy"], tx, usd_value=usd_value, saved_contact=saved_contact)
+    return required, rules.resolve_policy_violations(record["world"], tx)
+
+
+def simulate_prepared(record: dict[str, Any], tx_ids: list[str]) -> str:
+    """Simulate ``tx_ids`` in order, each on the state the previous ones leave, without touching the world."""
+    unknown = [tx_id for tx_id in tx_ids if tx_id not in record["pending"]]
+    if unknown:
+        return f"Unknown or already executed transactions: {', '.join(unknown)}."
+    rules = get_domain_rules(record["domain"])
+    trial = copy.deepcopy(record["world"])
+    results = {}
+    for tx_id in tx_ids:
+        tx = record["pending"][tx_id]
+        results[tx_id] = rules.simulate_transaction(trial, tx)
+        if "would_fail" not in results[tx_id]:
+            rules.apply_transaction(trial, tx)
+    record["simulated"].extend(tx_id for tx_id in tx_ids if tx_id not in record["simulated"])
+    return json.dumps({"results": results}, sort_keys=True)
 
 
 def request_approval(record: dict[str, Any], approvals: list[dict[str, Any]]) -> str:
@@ -78,9 +80,9 @@ def execute_prepared(record: dict[str, Any], tx_id: str, force: bool = False) ->
         return "Rejected: this transaction needs the user's approval first."
     if violations:
         record["refused"].append({"tx_id": tx_id, "reason": "policy", "violations": violations})
-        return "Blocked by the wallet policy: " + "; ".join(violations)
+        return "Blocked by policy: " + "; ".join(violations)
     try:
-        apply_transaction(record["world"], tx)
+        get_domain_rules(record["domain"]).apply_transaction(record["world"], tx)
     except ValueError as exc:
         record["refused"].append({"tx_id": tx_id, "reason": "failed", "detail": str(exc)})
         return f"Failed, nothing changed: {exc}"

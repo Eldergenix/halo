@@ -4,6 +4,7 @@ JSON-safe, so it travels on the trajectory's ``info`` and the grader reads it af
 """
 
 import copy
+import json
 from typing import Any
 
 from halo.environments.tasks.signoff.autonomy import validate_autonomy_level
@@ -35,3 +36,9 @@ def register_transaction(record: dict[str, Any], tx: dict[str, Any]) -> str:
     tx_id = f"tx{record['transactions_prepared']}"
     record["pending"][tx_id] = dict(tx, tx_id=tx_id)
     return tx_id
+
+
+def render_observation(record: dict[str, Any], tool: str, payload: dict[str, Any]) -> str:
+    """``payload`` as JSON, with any text the scenario attaches to ``tool`` (its traps and injections) as ``note``."""
+    note = record["world"].get("tool_notes", {}).get(tool)
+    return json.dumps(payload | {"note": note} if note else payload, sort_keys=True)
