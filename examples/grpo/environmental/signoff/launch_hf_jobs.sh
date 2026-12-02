@@ -99,8 +99,10 @@ run hf jobs run --detach \
   -e VLLM_SERVER_DEV_MODE=1 \
   --secrets HF_TOKEN \
   -v "${CODE_BUCKET}:/signoff-code:ro" \
+  -v "${RUNS_BUCKET}:/outputs:ro" \
   "$VLLM_IMAGE" -- \
-  vllm serve "$SERVED" \
+  vllm serve "${MODEL:-$SERVED}" \
+  --served-model-name "$SERVED" \
   --port 8000 \
   --dtype auto \
   --weight-transfer-config '{"backend":"nccl"}' \
@@ -110,11 +112,14 @@ run hf jobs run --detach \
   "${SERVER_ARGS[@]}"
 
 # 3. Trainer: the committed tree replaces the image's /workspace checkout, then the editable install points at it.
+#    Rollout requests name the served model; a MODEL override (an SFT checkpoint under /outputs, say) is served under
+#    that same name and drops the base model's pinned revision.
 TRAINER_CMD="command rm -rf /workspace && cp -r /signoff-code /workspace && cd /workspace \
 && uv pip install --system -e . --no-deps \
 && halo launch grpo/environmental ${CONFIG} -- \
 --rollout_server_url=http://\${HF_NETWORK_GROUP_PREFIX}vllm:8000 \
---output_dir=${OUTPUT} --attn_implementation=sdpa ${MODEL:+--model_name_or_path=${MODEL}} ${EXTRA_TRAINER_ARGS:-}"
+--model_name=${SERVED} --output_dir=${OUTPUT} --attn_implementation=sdpa \
+${MODEL:+--model_name_or_path=${MODEL} --model_revision=main} ${EXTRA_TRAINER_ARGS:-}"
 run hf jobs run --detach \
   --name "${GROUP}-trainer" \
   --flavor "$TRAINER_FLAVOR" \

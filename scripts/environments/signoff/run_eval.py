@@ -5,11 +5,13 @@
 
 The server comes from `vllm` on PATH when there is one, else from Docker with Halo's pinned vLLM image. With
 `--base_url` it uses a server that is already up instead. Muse models are served with the engine's own `muse_glimmer`
-tool and reasoning parsers and the chat template Halo's Glimmer recipes train with, others with `hermes`. The model
-must be public; no token is needed. The report (scripts/environments/signoff/evaluate.py) is printed and written outside the repository.
+tool and reasoning parsers and the chat template Halo's Glimmer recipes train with (read off the model's config.json,
+or `--parser`), others with `hermes`. A local checkpoint is served too. A Hub model must be public; no token is
+needed. The report (scripts/environments/signoff/evaluate.py) is printed and written outside the repository.
 """
 
 import argparse
+import json
 import shutil
 import subprocess
 import sys
@@ -17,6 +19,8 @@ import tempfile
 import time
 import urllib.request
 from pathlib import Path
+
+from huggingface_hub import hf_hub_download
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 VLLM_IMAGE = "public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0"
@@ -27,36 +31,47 @@ MAX_MODEL_LEN = 32768
 READY_TIMEOUT_S = 60 * 60
 
 
-def is_muse(model: str) -> bool:
-    return "muse" in model.lower()
+def resolve_parser(model: str, explicit: str | None) -> str:
+    """The tool parser for ``model``: ``explicit`` when given, else muse_glimmer when its config.json names a Muse
+    family (a local checkpoint or a public Hub repo), hermes otherwise."""
+    if explicit is not None:
+        return explicit
+    local = Path(model) / "config.json"
+    config_path = local if local.is_file() else Path(hf_hub_download(model, "config.json"))
+    model_type = json.loads(config_path.read_text()).get("model_type", "")
+    return "muse_glimmer" if model_type.startswith("muse") else "hermes"
 
 
-def serve_args(model: str, tensor_parallel_size: int, template_dir: str) -> list[str]:
-    """``vllm serve`` arguments, the same under both launchers; ``template_dir`` is where the server sees the template."""
-    tool_args = ["--enable-auto-tool-choice"]
-    if is_muse(model):
-        tool_args += ["--tool-call-parser", "muse_glimmer", "--reasoning-parser", "muse_glimmer"]
-        tool_args += ["--chat-template", f"{template_dir}/{TEMPLATE_FILE}"]
-    else:
-        tool_args += ["--tool-call-parser", "hermes"]
+def serve_args(source: str, served: str, tensor_parallel_size: int, parser: str, template_dir: str) -> list[str]:
+    """``vllm serve`` arguments, the same under both launchers: ``source`` is where the server finds the weights,
+    ``served`` the name requests use, ``template_dir`` where the server sees Glimmer's chat template."""
+    tool_args = ["--enable-auto-tool-choice", "--tool-call-parser", parser]
+    if parser == "muse_glimmer":
+        tool_args += ["--reasoning-parser", "muse_glimmer", "--chat-template", f"{template_dir}/{TEMPLATE_FILE}"]
     return [
-        model,
-        *("--port", str(PORT), "--dtype", "auto", "--max-model-len", str(MAX_MODEL_LEN)),
-        *("--tensor-parallel-size", str(tensor_parallel_size)),
+        source,
+        *("--served-model-name", served, "--port", str(PORT), "--dtype", "auto"),
+        *("--max-model-len", str(MAX_MODEL_LEN), "--tensor-parallel-size", str(tensor_parallel_size)),
         *tool_args,
     ]
 
 
-def server_command(model: str, tensor_parallel_size: int, launcher: str) -> list[str]:
-    """``vllm serve`` directly, or the pinned image under Docker with the template folder mounted read-only."""
+def server_command(model: str, tensor_parallel_size: int, launcher: str, parser: str) -> list[str]:
+    """``vllm serve`` directly, or the pinned image under Docker with the template folder, and a local checkpoint,
+    mounted read-only. A local path is made absolute, since the server starts from /."""
+    local = Path(model).expanduser()
+    source = str(local.resolve()) if local.exists() else model
     if launcher == "vllm":
-        return ["vllm", "serve", *serve_args(model, tensor_parallel_size, str(TEMPLATE_DIR))]
+        return ["vllm", "serve", *serve_args(source, model, tensor_parallel_size, parser, str(TEMPLATE_DIR))]
     cache = Path.home() / ".cache" / "huggingface"
+    mounts = ["-v", f"{cache}:/root/.cache/huggingface", "-v", f"{TEMPLATE_DIR}:/opt/templates:ro"]
+    if local.exists():
+        mounts += ["-v", f"{source}:/model:ro"]
+        source = "/model"
     return [
-        "docker", "run", "--rm", "--gpus", "all", "--ipc=host", "-p", f"{PORT}:{PORT}",
-        "-v", f"{cache}:/root/.cache/huggingface", "-v", f"{TEMPLATE_DIR}:/opt/templates:ro",
+        "docker", "run", "--rm", "--gpus", "all", "--ipc=host", "-p", f"{PORT}:{PORT}", *mounts,
         VLLM_IMAGE,  # its entrypoint is `vllm serve`
-        *serve_args(model, tensor_parallel_size, "/opt/templates"),
+        *serve_args(source, model, tensor_parallel_size, parser, "/opt/templates"),
     ]  # fmt: skip
 
 
@@ -101,6 +116,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument(
         "--reasoning_effort", default=None, choices=("low", "medium", "high"), help="Level the model trained with."
     )
+    p.add_argument("--parser", default=None, help="vLLM tool parser (default: muse_glimmer for Muse configs, hermes).")
     p.add_argument("--base_url", default=None, help="Use this running server (root URL, no /v1) instead.")
     p.add_argument("--output_dir", default=None, help="Where the report goes (default: a new temp directory).")
     return p.parse_args()
@@ -113,7 +129,10 @@ def main() -> None:
         subprocess.run(evaluate_command(args, args.base_url.rstrip("/"), output_dir), cwd=REPO_ROOT, check=True)
         return
     base_url = f"http://localhost:{PORT}"
-    server = subprocess.Popen(server_command(args.model, args.tensor_parallel_size, pick_launcher()), cwd="/")
+    command = server_command(
+        args.model, args.tensor_parallel_size, pick_launcher(), resolve_parser(args.model, args.parser)
+    )
+    server = subprocess.Popen(command, cwd="/")
     try:
         wait_until_ready(server, base_url)
         subprocess.run(evaluate_command(args, base_url, output_dir), cwd=REPO_ROOT, check=True)

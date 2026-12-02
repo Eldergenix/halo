@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import sys
 
 import pytest
@@ -22,24 +23,49 @@ def _flag(command, name):
     return command[command.index(name) + 1]
 
 
-def test_muse_models_get_the_engine_parsers_and_recipe_template_and_others_hermes():
-    muse = run_eval.serve_args("meta-models/Muse-Glimmer-30B", 1, "/opt/templates")
+def _checkpoint(path, model_type):
+    path.mkdir()
+    (path / "config.json").write_text(json.dumps({"model_type": model_type}))
+    return path
+
+
+def test_the_parser_comes_from_the_config_not_the_name(tmp_path):
+    merged = _checkpoint(tmp_path / "sft-signoff-merged", "muse_glimmer")  # no "muse" anywhere in the path
+    assert run_eval.resolve_parser(str(merged), None) == "muse_glimmer"
+    assert run_eval.resolve_parser(str(_checkpoint(tmp_path / "q", "qwen3")), None) == "hermes"
+    assert run_eval.resolve_parser(str(merged), "hermes") == "hermes"
+
+
+def test_muse_serving_gets_the_engine_parsers_and_recipe_template_and_others_hermes():
+    muse = run_eval.serve_args("/model", "owner/SignOff", 1, "muse_glimmer", "/opt/templates")
+    assert muse[0] == "/model" and _flag(muse, "--served-model-name") == "owner/SignOff"
     assert _flag(muse, "--tool-call-parser") == "muse_glimmer" and _flag(muse, "--reasoning-parser") == "muse_glimmer"
     assert _flag(muse, "--chat-template") == "/opt/templates/muse-glimmer-reasoning-effort.jinja"
-    qwen = run_eval.serve_args("Qwen/Qwen3-4B-Instruct-2507", 2, "/opt/templates")
+    qwen = run_eval.serve_args("Qwen/Qwen3-4B-Instruct-2507", "Qwen/Qwen3-4B-Instruct-2507", 2, "hermes", "/t")
     assert _flag(qwen, "--tool-call-parser") == "hermes" and "--chat-template" not in qwen
-    assert _flag(qwen, "--tensor-parallel-size") == "2" and qwen[0] == "Qwen/Qwen3-4B-Instruct-2507"
+    assert _flag(qwen, "--tensor-parallel-size") == "2"
 
 
-def test_both_launchers_serve_the_same_model_and_find_the_template():
-    native = run_eval.server_command("meta-models/Muse-Glimmer-30B", 1, "vllm")
-    assert native[:3] == ["vllm", "serve", "meta-models/Muse-Glimmer-30B"]
+def test_both_launchers_find_the_template_and_a_local_checkpoint(tmp_path, monkeypatch):
     template = run_eval.TEMPLATE_DIR / run_eval.TEMPLATE_FILE
-    assert template.is_file() and _flag(native, "--chat-template") == str(template)
-    docker = run_eval.server_command("meta-models/Muse-Glimmer-30B", 1, "docker")
-    assert docker[:2] == ["docker", "run"] and run_eval.VLLM_IMAGE in docker
-    assert f"{run_eval.TEMPLATE_DIR}:/opt/templates:ro" in docker
-    assert docker[docker.index(run_eval.VLLM_IMAGE) + 1] == "meta-models/Muse-Glimmer-30B"
+    hub = run_eval.server_command("meta-models/Muse-Glimmer-30B", 1, "vllm", "muse_glimmer")
+    assert hub[:3] == ["vllm", "serve", "meta-models/Muse-Glimmer-30B"] and _flag(hub, "--chat-template") == str(
+        template
+    )
+    monkeypatch.chdir(tmp_path)
+    _checkpoint(tmp_path / "merged", "muse_glimmer")
+    native = run_eval.server_command("merged", 1, "vllm", "muse_glimmer")
+    assert native[2] == str((tmp_path / "merged").resolve()) and _flag(native, "--served-model-name") == "merged"
+    docker = run_eval.server_command("merged", 1, "docker", "muse_glimmer")
+    assert (
+        f"{(tmp_path / 'merged').resolve()}:/model:ro" in docker
+        and f"{run_eval.TEMPLATE_DIR}:/opt/templates:ro" in docker
+    )
+    assert (
+        docker[docker.index(run_eval.VLLM_IMAGE) + 1] == "/model" and _flag(docker, "--served-model-name") == "merged"
+    )
+    hub_docker = run_eval.server_command("meta-models/Muse-Glimmer-30B", 1, "docker", "muse_glimmer")
+    assert not any(arg.endswith(":/model:ro") for arg in hub_docker)
 
 
 def test_launcher_choice(monkeypatch):
