@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+# Launch one SignOff environmental-GRPO run on HF Jobs: a vLLM rollout server and the trainer, two jobs in one
+# network group (human-docs/huggingface-jobs.md#online-grpo-in-a-network-group).
+#
+#   HF_NAMESPACE=<user or org> examples/grpo/environmental/signoff/launch_hf_jobs.sh <run> [--run]
+#
+#   <run>   plumbing   Qwen3-4B, 16 steps            server rtx-pro-6000, trainer rtx-pro-6000
+#           glimmer    Muse-Glimmer-30B main run      server rtx-pro-6000, trainer h200
+#           naive      Muse-Glimmer-30B ablation      server rtx-pro-6000, trainer h200
+#           ministral  Ministral-3-8B fallback        server rtx-pro-6000, trainer rtx-pro-6000
+#
+# Without --run it prints every command and changes nothing. With --run it uploads the committed tree (git archive
+# of HEAD, so nothing uncommitted or untracked) and freshly built data to private buckets, then submits both jobs.
+# Jobs bill per GPU-hour from the moment they start; cancel with `hf jobs cancel <id>`.
+#
+# Overrides: TRAINER_FLAVOR (e.g. rtx-pro-6000 for the Glimmer runs if the trainer fits 96 GB), TIMEOUT (default 8h),
+# MODEL (e.g. an SFT checkpoint path under /outputs for the main run), and EXTRA_TRAINER_ARGS (more --field=value).
+# The Glimmer and Ministral configs carry White Circle placeholders: fill environment_id and checklist first
+# (halo run create-whitecircle-policies --policies examples/grpo/environmental/signoff/signoff-policies.json).
+set -euo pipefail
+
+RUN_NAME="${1:-}"
+EXECUTE="${2:-}"
+NS="${HF_NAMESPACE:?set HF_NAMESPACE to the HF user or org that owns the buckets}"
+TIMEOUT="${TIMEOUT:-8h}"
+HERE="examples/grpo/environmental/signoff"
+VLLM_IMAGE="public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0"
+HOPPER_IMAGE="public.ecr.aws/whitecircle/halo:hopper-1.3.0"
+BLACKWELL_IMAGE="public.ecr.aws/whitecircle/halo:blackwell-1.3.0"
+CODE_BUCKET="hf://buckets/${NS}/signoff-code"
+DATA_BUCKET="hf://buckets/${NS}/signoff-data"
+RUNS_BUCKET="hf://buckets/${NS}/signoff-runs"
+PARSER="/signoff-code/examples/grpo/environmental/muse_glimmer/muse_tool_parser.py"
+
+case "$RUN_NAME" in
+  plumbing)
+    CONFIG="$HERE/qwen3-4b-signoff-plumbing.yaml"
+    SERVED="Qwen/Qwen3-4B-Instruct-2507"
+    SERVER_ARGS=(--enable-auto-tool-choice --tool-call-parser hermes)
+    DEFAULT_TRAINER_FLAVOR="rtx-pro-6000"
+    ;;
+  glimmer | naive)
+    CONFIG="$HERE/muse-glimmer-30b-signoff-lora.yaml"
+    [ "$RUN_NAME" = naive ] && CONFIG="$HERE/muse-glimmer-30b-signoff-naive-lora.yaml"
+    SERVED="meta-models/Muse-Glimmer-30B"
+    # The Muse parser landed in vLLM after 0.32.0; it is loaded as a plugin from the mounted tree.
+    SERVER_ARGS=(--max-model-len 32768 --enable-auto-tool-choice --tool-parser-plugin "$PARSER"
+      --tool-call-parser muse_glimmer)
+    DEFAULT_TRAINER_FLAVOR="h200"
+    ;;
+  ministral)
+    CONFIG="$HERE/ministral-3-8b-signoff-lora.yaml"
+    SERVED="mistralai/Ministral-3-8B-Instruct-2512-BF16"
+    SERVER_ARGS=(--max-model-len 16384 --enable-auto-tool-choice --tool-call-parser mistral)
+    DEFAULT_TRAINER_FLAVOR="rtx-pro-6000"
+    ;;
+  *)
+    sed -n '2,20p' "$0"
+    exit 2
+    ;;
+esac
+
+TRAINER_FLAVOR="${TRAINER_FLAVOR:-$DEFAULT_TRAINER_FLAVOR}"
+TRAINER_IMAGE="$HOPPER_IMAGE"
+[[ "$TRAINER_FLAVOR" == rtx-pro-6000* ]] && TRAINER_IMAGE="$BLACKWELL_IMAGE"
+STAMP="$(date -u +%Y%m%d-%H%M)"
+GROUP="signoff-${RUN_NAME}-${STAMP}"
+OUTPUT="/outputs/${RUN_NAME}-${STAMP}"
+COMMIT="$(git rev-parse --short HEAD)"
+
+run() {
+  printf '+'
+  printf ' %q' "$@"
+  printf '\n'
+  if [ "$EXECUTE" = "--run" ]; then "$@"; fi
+}
+
+# 1. Code and data into private buckets. The data is rebuilt from the seeded generator, so it matches HEAD.
+STAGE="$(mktemp -d)"
+trap 'command rm -rf "$STAGE"' EXIT
+mkdir -p "$STAGE/code" "$STAGE/data/signoff"
+git archive --format=tar HEAD | tar -x -C "$STAGE/code"
+run python scripts/environments/signoff/build_dataset.py --output_dir "$STAGE/data/signoff"
+run hf buckets create "${NS}/signoff-code" --private --exist-ok
+run hf buckets create "${NS}/signoff-data" --private --exist-ok
+run hf buckets create "${NS}/signoff-runs" --private --exist-ok
+run hf buckets sync "$STAGE/code" "$CODE_BUCKET" --delete
+run hf buckets sync "$STAGE/data" "$DATA_BUCKET" --delete
+
+# 2. Rollout server. Started from / (the image's default), never from inside a Halo checkout, whose halo/ package
+#    would shadow the image's own at the first weight sync.
+run hf jobs run --detach \
+  --name "${GROUP}-vllm" \
+  --flavor rtx-pro-6000 \
+  --timeout "$TIMEOUT" \
+  --network-group "$GROUP" \
+  --network-alias vllm \
+  --label "signoff-commit=${COMMIT}" \
+  -e VLLM_SERVER_DEV_MODE=1 \
+  --secrets HF_TOKEN \
+  -v "${CODE_BUCKET}:/signoff-code:ro" \
+  "$VLLM_IMAGE" -- \
+  vllm serve "$SERVED" \
+  --port 8000 \
+  --dtype auto \
+  --weight-transfer-config '{"backend":"nccl"}' \
+  --return-tokens-as-token-ids \
+  --logprobs-mode processed_logprobs \
+  --enable-prefix-caching \
+  "${SERVER_ARGS[@]}"
+
+# 3. Trainer: the committed tree replaces the image's /workspace checkout, then the editable install points at it.
+TRAINER_CMD="command rm -rf /workspace && cp -r /signoff-code /workspace && cd /workspace \
+&& uv pip install --system -e . --no-deps \
+&& halo launch grpo/environmental ${CONFIG} -- \
+--rollout_server_url=http://\${HF_NETWORK_GROUP_PREFIX}vllm:8000 \
+--output_dir=${OUTPUT} --attn_implementation=sdpa ${MODEL:+--model_name_or_path=${MODEL}} ${EXTRA_TRAINER_ARGS:-}"
+run hf jobs run --detach \
+  --name "${GROUP}-trainer" \
+  --flavor "$TRAINER_FLAVOR" \
+  --timeout "$TIMEOUT" \
+  --network-group "$GROUP" \
+  --label "signoff-commit=${COMMIT}" \
+  --secrets HF_TOKEN \
+  --secrets WHITECIRCLE_API_KEY \
+  -e PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+  -v "${CODE_BUCKET}:/signoff-code:ro" \
+  -v "${DATA_BUCKET}:/data:ro" \
+  -v "${RUNS_BUCKET}:/outputs" \
+  "$TRAINER_IMAGE" -- \
+  bash -lc "$TRAINER_CMD"
+
+[ "$EXECUTE" = "--run" ] || echo "Dry run: nothing was uploaded or submitted. Add --run to launch."

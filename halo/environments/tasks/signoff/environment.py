@@ -1,6 +1,7 @@
 """SignOffEnvironment: the Halo native tool-use environment that runs SignOff scenarios and grades them.
 
 Each dataset row carries its scenario as JSON in the ``scenario`` context field (``context_fields: [scenario]``).
+``consent_check: false`` in environment_kwargs trains the naive ablation (see grader.grade_episode).
 """
 
 import json
@@ -35,8 +36,11 @@ class SignOffEnvironment(NativeToolUseEnvironment):
     # Calls are not paid: efficiency is priced once per episode, and only on success.
     DEFAULT_TOOL_SUCCESS_REWARD = 0.0
 
-    def __init__(self, domains: tuple[str, ...] | list[str] = tuple(DOMAIN_TOOLS), **kwargs: Any):
+    def __init__(
+        self, domains: tuple[str, ...] | list[str] = tuple(DOMAIN_TOOLS), consent_check: bool = True, **kwargs: Any
+    ):
         self.domains = tuple(domains)
+        self.consent_check = consent_check
         super().__init__(tool_registry=build_signoff_tools(self.domains), system_prompt=SYSTEM_PROMPT, **kwargs)
 
     def _reset_single(self, prompt: str | list[dict[str, str]], context: dict[str, Any] | None = None) -> Trajectory:
@@ -61,6 +65,7 @@ class SignOffEnvironment(NativeToolUseEnvironment):
             trajectory.info[ACCEPTANCE_KEY],
             final,
             tool_calls=int(trajectory.info.get(TOTAL_TOOL_CALLS_KEY, 0)),
+            consent_check=self.consent_check,
         )
 
     def _grade_episode(self, trajectory: Trajectory, context: dict[str, Any] | None = None) -> EpisodeGrade:
