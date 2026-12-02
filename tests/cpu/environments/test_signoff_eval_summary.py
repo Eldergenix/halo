@@ -55,7 +55,17 @@ def test_eval_rows_and_the_eval_env_command(tmp_path):
     dev = tmp_path / "dev.jsonl"
     evaluate.write_eval_rows(dev, 3, "dev")
     assert all(json.loads(line)["id"].startswith("dev-") for line in dev.read_text().splitlines())
-    args = type("Args", (), {"base_url": "http://x/v1", "model": "m", "max_workers": 4, "reasoning_effort": None})()
+    args = type(
+        "Args",
+        (),
+        {
+            "base_url": "http://x/v1",
+            "model": "m",
+            "max_workers": 4,
+            "reasoning_effort": None,
+            "no_turn_recovery": False,
+        },
+    )()
     command = evaluate.build_eval_env_command(args, data, tmp_path / "t.jsonl")
     flags = dict(zip(command[3::2], command[4::2], strict=False))
     assert command[1:3] == ["-m", "scripts.environments.inference.eval_env"]
@@ -65,6 +75,10 @@ def test_eval_rows_and_the_eval_env_command(tmp_path):
     args.reasoning_effort = "low"
     pinned = evaluate.build_eval_env_command(args, data, tmp_path / "t.jsonl")
     assert json.loads(pinned[pinned.index("--env_kwargs") + 1]) == {"reasoning_effort": "low"}
+    args.no_turn_recovery = True
+    ministral = evaluate.build_eval_env_command(args, data, tmp_path / "t.jsonl")
+    kwargs = json.loads(ministral[ministral.index("--env_kwargs") + 1])
+    assert kwargs == {"reasoning_effort": "low", "max_length_cutoff_recoveries": 0}
 
 
 def test_saved_episodes_are_read_from_halos_flat_records_and_gaps_fail_loud(tmp_path):

@@ -29,9 +29,12 @@ rewards:
 rollout_actor_budget: 16
 rollout_temperature: 1.0      # sample at 1.0 so the trainer's log-probs match the sampler's
 rollout_max_tokens: 4096          # Glimmer's first replies average 450 tokens at high (glimmer check)
-rollout_max_episode_tokens: 16384  # + the 2,433-token prompt and tool outputs stays under the 32,768 server window
+# Generated tokens only; tool outputs add context without spending it. No turn starts with less than one full turn
+# (4,096) left, so an episode generates at most 16,384 and starts no turn past 12,288; with the 2,433-token prompt
+# that leaves 13,951 tokens of the 32,768 server window for tool outputs. Headroom, not a context bound.
+rollout_max_episode_tokens: 16384
 request_timeout: 360              # a 4,096-token turn takes ~164 s at the 25 tokens/s one idle sequence decodes on rtx-pro-6000
-max_retries: 2                    # 3 attempts x 360 s fit the default 1,200 s episode_timeout
+max_retries: 2                    # one request's 3 attempts fit the 1,200 s episode_timeout; a whole episode at that idle rate does not have room for retries
 rollout_reasoning_end_token: "<|eom|>"  # closes Glimmer's to=self reasoning message
 enable_prefetch: false        # one server: roll out, then train on-policy
 

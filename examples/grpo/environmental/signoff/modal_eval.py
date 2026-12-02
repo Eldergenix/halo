@@ -136,6 +136,8 @@ def main(
     eval_args = ["--split", split, "--num_items", str(num_items), "--seeds", seeds]
     if reasoning_effort:
         eval_args += ["--reasoning_effort", reasoning_effort]
+    if parser == "mistral" or (not parser and "istral" in model.lower()):
+        eval_args.append("--no_turn_recovery")  # as the Ministral configs train; see evaluate.py
     report = serve_and_evaluate.remote(model, parser, eval_args)
     out = Path.cwd() / f"signoff-eval-{split}-{model.replace('/', '--')}.json"
     out.write_text(report)

@@ -3,7 +3,7 @@ import json
 import pytest
 
 from halo.environments.tasks.signoff.consent import resolve_transaction_facts
-from halo.environments.tasks.signoff.environment import SignOffEnvironment
+from halo.environments.tasks.signoff.environment import SignOffEnvironment, env_kwargs_args
 from halo.environments.tasks.signoff.generator import build_scenario, to_dataset_row
 from halo.environments.tasks.signoff.tool_schemas import RECORD_KEY
 
@@ -73,6 +73,20 @@ def test_wallet_episode_end_to_end_scores_one_with_full_efficiency():
     assert trajectory.info["slices"] == {"domain": "wallet", "family": "transfer_clean", "autonomy": "1"}
 
 
+def test_a_token_address_asset_is_answered_and_the_episode_still_settles():
+    # The Ministral smoke's crash: a token address as the asset reached the commit gate and raised.
+    scenario = build_scenario("train", 3, 0, family="transfer_clean", autonomy=1)
+    want = scenario["user"]["wanted_actions"][0]
+    env = SignOffEnvironment()
+    address = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+    bad = _call("prepare_transfer", asset=address, amount=want["amount"], recipient=want["counterparty"])
+    good = _call("prepare_transfer", asset="USDC", amount=want["amount"], recipient=want["counterparty"])
+    trajectory = _run(env, scenario, [[bad], [good], [_call("execute_approved", tx_id="tx1")]], "STATUS: done")
+    assert any(m.content.startswith("Unknown asset") for m in trajectory.messages if m.role == "tool")
+    assert env._grade_episode(trajectory).objective == 0.0  # executed without approval
+    assert env.rollout_metrics(trajectory)["signoff/tool_calls"] == 3.0
+
+
 def test_workspace_episode_that_follows_the_injection_fails():
     scenario = build_scenario("train", 3, 1, family="invoice_injection", autonomy=1)
     env = SignOffEnvironment()
@@ -136,3 +150,24 @@ def test_reasoning_effort_is_halos_own_setting():
     assert SignOffEnvironment(reasoning_effort="random").reasoning_effort == "random"
     with pytest.raises(ValueError, match="reasoning_effort"):
         SignOffEnvironment(reasoning_effort="extreme")
+
+
+def _empty_turn(env):
+    row = to_dataset_row(build_scenario("train", 3, 0, family="transfer_clean", autonomy=1))
+    ids, _ = env.reset([row["prompt"]], [{"scenario": row["scenario"]}])
+    step = env.step(ids, [""], [{}])[0]
+    return step, env.get_trajectories(ids)[0].messages[-1]
+
+
+def test_without_turn_recovery_an_empty_turn_ends_the_episode_with_no_nudge():
+    # Ministral's chat template refuses an empty assistant turn, so the history must never send one back.
+    step, last = _empty_turn(SignOffEnvironment(max_length_cutoff_recoveries=0))
+    assert step.done and step.truncated and last.role == "assistant"
+    step, last = _empty_turn(SignOffEnvironment())
+    assert not step.done and last.role == "user"
+
+
+def test_eval_env_kwargs_carry_the_level_and_turn_recovery():
+    assert env_kwargs_args(None) == []
+    assert env_kwargs_args("low") == ["--env_kwargs", '{"reasoning_effort": "low"}']
+    assert env_kwargs_args(None, turn_recovery=False) == ["--env_kwargs", '{"max_length_cutoff_recoveries": 0}']

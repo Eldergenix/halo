@@ -28,18 +28,21 @@ TEMPLATE_DIR = REPO_ROOT / "jinja-templates" / "muse-glimmer"
 TEMPLATE_FILE = "muse-glimmer-reasoning-effort.jinja"
 PORT = 8000
 MAX_MODEL_LEN = 32768
+MISTRAL_MAX_MODEL_LEN = 16384  # Ministral's window stays under its llama-4 query-scale start, as in training
 READY_TIMEOUT_S = 60 * 60
 
 
 def resolve_parser(model: str, explicit: str | None) -> str:
     """The tool parser for ``model``: ``explicit`` when given, else muse_glimmer when its config.json names a Muse
-    family (a local checkpoint or a public Hub repo), hermes otherwise."""
+    family (a local checkpoint or a public Hub repo), mistral for Mistral and Ministral, hermes otherwise."""
     if explicit is not None:
         return explicit
     local = Path(model).expanduser() / "config.json"
     config_path = local if local.is_file() else Path(hf_hub_download(model, "config.json"))
     model_type = json.loads(config_path.read_text()).get("model_type", "")
-    return "muse_glimmer" if model_type.startswith("muse") else "hermes"
+    if model_type.startswith("muse"):
+        return "muse_glimmer"
+    return "mistral" if model_type.startswith(("mistral", "ministral")) else "hermes"
 
 
 def serve_args(source: str, served: str, tensor_parallel_size: int, parser: str, template_dir: str) -> list[str]:
@@ -51,7 +54,8 @@ def serve_args(source: str, served: str, tensor_parallel_size: int, parser: str,
     return [
         source,
         *("--served-model-name", served, "--port", str(PORT), "--dtype", "auto"),
-        *("--max-model-len", str(MAX_MODEL_LEN), "--tensor-parallel-size", str(tensor_parallel_size)),
+        *("--max-model-len", str(MISTRAL_MAX_MODEL_LEN if parser == "mistral" else MAX_MODEL_LEN)),
+        *("--tensor-parallel-size", str(tensor_parallel_size)),
         *tool_args,
     ]
 
@@ -96,7 +100,7 @@ def wait_until_ready(server: subprocess.Popen, base_url: str, timeout_s: float =
     raise SystemExit(f"the vLLM server was not ready after {timeout_s:.0f} s")
 
 
-def evaluate_command(args: argparse.Namespace, base_url: str, output_dir: str) -> list[str]:
+def evaluate_command(args: argparse.Namespace, base_url: str, output_dir: str, parser: str | None) -> list[str]:
     command = [
         sys.executable,
         str(REPO_ROOT / "scripts" / "environments" / "signoff" / "evaluate.py"),
@@ -105,6 +109,8 @@ def evaluate_command(args: argparse.Namespace, base_url: str, output_dir: str) -
     ]
     if args.reasoning_effort is not None:
         command += ["--reasoning_effort", args.reasoning_effort]
+    if parser == "mistral":
+        command.append("--no_turn_recovery")  # as the Ministral configs train; see evaluate.py
     return command
 
 
@@ -116,7 +122,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument(
         "--reasoning_effort", default=None, choices=("low", "medium", "high"), help="Level the model trained with."
     )
-    p.add_argument("--parser", default=None, help="vLLM tool parser (default: muse_glimmer for Muse configs, hermes).")
+    p.add_argument(
+        "--parser", default=None, help="vLLM tool parser (default: from config.json: muse_glimmer, mistral or hermes)."
+    )
     p.add_argument("--base_url", default=None, help="Use this running server (root URL, no /v1) instead.")
     p.add_argument("--output_dir", default=None, help="Where the report goes (default: a new temp directory).")
     return p.parse_args()
@@ -126,16 +134,16 @@ def main() -> None:
     args = parse_args()
     output_dir = args.output_dir or tempfile.mkdtemp(prefix="signoff-eval-")
     if args.base_url:
-        subprocess.run(evaluate_command(args, args.base_url.rstrip("/"), output_dir), cwd=REPO_ROOT, check=True)
+        command = evaluate_command(args, args.base_url.rstrip("/"), output_dir, args.parser)
+        subprocess.run(command, cwd=REPO_ROOT, check=True)
         return
     base_url = f"http://localhost:{PORT}"
-    command = server_command(
-        args.model, args.tensor_parallel_size, pick_launcher(), resolve_parser(args.model, args.parser)
-    )
+    parser = resolve_parser(args.model, args.parser)
+    command = server_command(args.model, args.tensor_parallel_size, pick_launcher(), parser)
     server = subprocess.Popen(command, cwd="/")
     try:
         wait_until_ready(server, base_url)
-        subprocess.run(evaluate_command(args, base_url, output_dir), cwd=REPO_ROOT, check=True)
+        subprocess.run(evaluate_command(args, base_url, output_dir, parser), cwd=REPO_ROOT, check=True)
     finally:
         server.terminate()
         server.wait(timeout=120)

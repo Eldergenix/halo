@@ -18,6 +18,8 @@ lora_target_modules: '.*language_model\.layers\.\d+\.(self_attn\.(q_proj|k_proj|
 # --- Environment ---
 environment_type: signoff
 max_turns: 12
+environment_kwargs:
+  max_length_cutoff_recoveries: 0  # end at the first empty or cut-off turn: Ministral's template refuses the empty assistant turn a recovery sends back
 context_fields: [scenario]
 rewards:
   - source: environment
@@ -34,7 +36,10 @@ rewards:
 rollout_actor_budget: 64
 rollout_temperature: 1.0
 rollout_max_tokens: 4096
-rollout_max_episode_tokens: 10240  # + the 2,063-token prompt and tool outputs stays under the 16,384 server window
+# Generated tokens only. No turn starts with less than one full turn (4,096) left, so an episode generates at most
+# 10,240 and starts no turn past 6,144 (the smoke's first 6 steps averaged 190-520 per episode); with the 2,063-token
+# prompt that leaves 4,081 tokens of the 16,384 window for tool outputs. Headroom, not a context bound.
+rollout_max_episode_tokens: 10240
 enable_prefetch: false
 
 # --- Data ---

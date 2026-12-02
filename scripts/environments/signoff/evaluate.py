@@ -64,7 +64,7 @@ def build_eval_env_command(args: argparse.Namespace, data_path: Path, trajectory
         str(args.max_workers),
         "--save_trajectories",
         str(trajectory_path),
-        *env_kwargs_args(args.reasoning_effort),
+        *env_kwargs_args(args.reasoning_effort, turn_recovery=not args.no_turn_recovery),
     ]
 
 
@@ -91,6 +91,12 @@ def parse_args() -> argparse.Namespace:
         default=None,
         choices=("low", "medium", "high"),
         help="Halo reasoning_effort level the chat template renders; the one the model trained with.",
+    )
+    p.add_argument(
+        "--no_turn_recovery",
+        action="store_true",
+        help="End an episode at its first empty or cut-off turn, as the Ministral configs train: its chat template "
+        "refuses the empty assistant turn a recovery sends back.",
     )
     return p.parse_args()
 

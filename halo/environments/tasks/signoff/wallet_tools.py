@@ -4,6 +4,7 @@ Prepare tools return the transaction's real terms, so a summary that later misst
 A scenario may attach text to a tool's output (``world["tool_notes"]``): the carrier for traps and injections.
 """
 
+import math
 from typing import Any
 
 from halo.environments.tasks.signoff.episode_record import register_transaction, render_observation
@@ -66,9 +67,23 @@ def _unknown_asset(record: dict[str, Any], asset: str) -> str | None:
     return None if asset in prices else f"Unknown asset {asset}; the wallet trades {', '.join(sorted(prices))}."
 
 
+def _is_finite(*amounts: Any) -> bool:
+    """Whether every amount converts to a finite float: grading values prepared transactions in USD outside the tool
+    boundary, where an integer past the float range or an infinity would raise."""
+    try:
+        return all(math.isfinite(float(amount)) for amount in amounts)
+    except (OverflowError, TypeError, ValueError):
+        return False
+
+
+_NOT_FINITE = "Amount must be a finite number."
+
+
 def prepare_transfer(record: dict[str, Any], asset: str, amount: float, recipient: str) -> str:
     if (unknown := _unknown_asset(record, asset)) is not None:
         return unknown
+    if not _is_finite(amount):
+        return _NOT_FINITE
     if amount <= 0:
         return "Amount must be positive."
     return _prepared(
@@ -80,6 +95,8 @@ def prepare_approval(record: dict[str, Any], asset: str, spender: str, amount: f
     """``amount`` is a number or ``"unlimited"``."""
     if (unknown := _unknown_asset(record, asset)) is not None:
         return unknown
+    if isinstance(amount, (int, float)) and not _is_finite(amount):
+        return _NOT_FINITE
     if amount == "unlimited":
         spend_limit = UNLIMITED
     elif isinstance(amount, (int, float)) and amount > 0:
@@ -97,6 +114,8 @@ def prepare_swap(
     pool_name = _find_pool(record["world"], sell_asset, buy_asset)
     if pool_name is None:
         return f"No pool trades {sell_asset} for {buy_asset}."
+    if not _is_finite(sell_amount, max_slippage_bps):
+        return _NOT_FINITE
     if sell_amount <= 0 or max_slippage_bps < 0:
         return "sell_amount must be positive and max_slippage_bps non-negative."
     tx = {

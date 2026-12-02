@@ -23,9 +23,14 @@ ACCEPTANCE_KEY = "signoff_acceptance"
 SCENARIO_REF_KEY = "signoff_scenario"
 
 
-def env_kwargs_args(reasoning_effort: str | None) -> list[str]:
-    """eval_env's ``--env_kwargs`` setting Halo's ``reasoning_effort`` level, or nothing when none is given."""
-    return [] if reasoning_effort is None else ["--env_kwargs", json.dumps({"reasoning_effort": reasoning_effort})]
+def env_kwargs_args(reasoning_effort: str | None, turn_recovery: bool = True) -> list[str]:
+    """eval_env's ``--env_kwargs``: Halo's ``reasoning_effort`` level, and without ``turn_recovery`` an episode that
+    ends at its first empty or cut-off turn (Ministral's chat template refuses the empty assistant turn a recovery
+    sends back); nothing when neither applies."""
+    kwargs: dict[str, Any] = {} if reasoning_effort is None else {"reasoning_effort": reasoning_effort}
+    if not turn_recovery:
+        kwargs["max_length_cutoff_recoveries"] = 0
+    return ["--env_kwargs", json.dumps(kwargs)] if kwargs else []
 
 
 def resolve_scenario(context: dict[str, Any] | None) -> dict[str, Any]:

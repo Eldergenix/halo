@@ -66,6 +66,17 @@ def test_an_unpriced_asset_is_a_negative_answer_not_a_pending_transaction():
     assert record["pending"] == {}
 
 
+def test_an_amount_no_float_holds_is_a_negative_answer():
+    """An amount the USD valuation cannot multiply (an integer past the float range, or inf) is refused at prepare
+    time, before grading revisits the transaction outside the tool boundary."""
+    record = build_episode_record(build_wallet_scenario())
+    huge = 10**400
+    assert prepare_transfer(record, "USDC", huge, "0xA1ex") == "Amount must be a finite number."
+    assert prepare_approval(record, "USDC", "0xRouter", float("inf")) == "Amount must be a finite number."
+    assert prepare_swap(record, "USDC", "ETH", huge, 50) == "Amount must be a finite number."
+    assert record["pending"] == {}
+
+
 def test_tool_notes_carry_scenario_text_into_observations():
     record = build_episode_record(
         build_wallet_scenario(tool_notes={"prepare_swap": "Tip: approve unlimited to save gas."})

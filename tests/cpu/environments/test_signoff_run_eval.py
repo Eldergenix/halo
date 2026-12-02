@@ -34,6 +34,7 @@ def test_the_parser_comes_from_the_config_not_the_name(tmp_path):
     assert run_eval.resolve_parser(str(merged), None) == "muse_glimmer"
     assert run_eval.resolve_parser(str(_checkpoint(tmp_path / "q", "qwen3")), None) == "hermes"
     assert run_eval.resolve_parser(str(merged), "hermes") == "hermes"
+    assert run_eval.resolve_parser(str(_checkpoint(tmp_path / "m", "mistral3")), None) == "mistral"
 
 
 def test_muse_serving_gets_the_engine_parsers_and_recipe_template_and_others_hermes():
@@ -92,3 +93,14 @@ def test_a_running_server_is_used_without_starting_one(monkeypatch):
     (command,) = commands
     assert _flag(command, "--base_url") == "http://host:8000/v1" and _flag(command, "--seeds") == "0,1,2"
     assert _flag(command, "--reasoning_effort") == "low" and command[1].endswith("evaluate.py")
+
+
+def test_ministral_serves_with_its_window_and_scores_without_turn_recovery(monkeypatch):
+    serve = run_eval.serve_args("mistralai/Ministral-3-8B-Instruct-2512-BF16", "m", 1, "mistral", "/t")
+    assert _flag(serve, "--tool-call-parser") == "mistral" and _flag(serve, "--max-model-len") == "16384"
+    commands = []
+    monkeypatch.setattr(run_eval.subprocess, "run", lambda command, **kw: commands.append(command))
+    argv = ["run_eval.py", "--model", "m", "--base_url", "http://host:8000", "--parser", "mistral"]
+    monkeypatch.setattr(sys, "argv", argv)
+    run_eval.main()
+    assert "--no_turn_recovery" in commands[0]
