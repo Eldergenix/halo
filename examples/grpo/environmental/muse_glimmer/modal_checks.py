@@ -2,8 +2,7 @@
 
     MODAL_IMAGE_BUILDER_VERSION=2025.06 modal run examples/grpo/environmental/muse_glimmer/modal_checks.py
 
-The image builder version keeps Modal's runtime apart from the image's own Python (human-docs/modal.md); on the
-legacy builder the container cannot start Modal's runtime on the added interpreter.
+The image builder version keeps Modal's runtime apart from the image's own Python (human-docs/modal.md).
 
 1. Locally: build the probe requests from SignOffEnvironment (scripts/environments/signoff/glimmer_checks.py).
 2. vLLM image: serve the model with its `muse_glimmer` tool and reasoning parsers and Halo's Glimmer chat template,
@@ -37,8 +36,11 @@ CACHE_ENV = {"HF_HOME": "/mnt/halo/hf"}  # weights cached on the volume; temp fi
 app = modal.App("signoff-glimmer-checks")
 volume = modal.Volume.from_name("halo-runs", create_if_missing=True, version=2)
 vllm_image = (
-    modal.Image.from_registry("public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0", add_python="3.12")
+    # The image's own Python 3.12 (the one vLLM is installed in) runs Modal's runtime; add_python would copy a second,
+    # bare interpreter over /usr/local. The image names it python3 only.
+    modal.Image.from_registry("public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0")
     .entrypoint([])
+    .run_commands('command -v python >/dev/null || ln -s "$(command -v python3)" /usr/local/bin/python')
     .add_local_file(TEMPLATE, "/opt/muse-glimmer-reasoning-effort.jinja", copy=True)
     .add_local_file(HERE / "server_probe.py", "/opt/server_probe.py", copy=True)
     .env(CACHE_ENV)  # last: the volume behind these paths exists only at run time, not while the image builds
