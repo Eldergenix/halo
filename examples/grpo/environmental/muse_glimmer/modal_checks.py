@@ -9,11 +9,14 @@
    forward and Halo's chunked head path, and count the LoRA targets. Prints the report and writes
    glimmer-check-report.json here.
 
-Weights download once into the `halo-runs` volume. Both containers bill per GPU-second until they return.
+Weights (public, no token) download once into the `halo-runs` volume. Both containers bill per GPU-second until they
+return; their timeouts cap the run near 1.5 H200-hours.
 """
 
 import json
+import os
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.request
@@ -24,7 +27,10 @@ import modal
 REPO_ROOT = Path(__file__).resolve().parents[4]
 HERE = Path(__file__).resolve().parent
 MODEL = "meta-models/Muse-Glimmer-30B"
-SERVER_READY_TIMEOUT_S = 45 * 60
+SERVER_READY_TIMEOUT_S = 40 * 60
+# Caps that bound the bill: about 1.5 H200-hours if both containers run to their limit.
+SERVE_TIMEOUT_S = 60 * 60
+SCORE_TIMEOUT_S = 30 * 60
 CACHE_ENV = {"HF_HOME": "/mnt/halo/hf", "TMPDIR": "/mnt/halo/tmp"}
 
 
@@ -39,7 +45,6 @@ def _committed_tree() -> str:
 
 app = modal.App("signoff-glimmer-checks")
 volume = modal.Volume.from_name("halo-runs", create_if_missing=True, version=2)
-secrets = [modal.Secret.from_name("huggingface-secret")]
 vllm_image = (
     modal.Image.from_registry("public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0", add_python="3.12")
     .entrypoint([])
@@ -71,7 +76,7 @@ def _wait_for_server(server: subprocess.Popen) -> None:
     raise TimeoutError(f"vllm serve not ready after {SERVER_READY_TIMEOUT_S} s")
 
 
-@app.function(image=vllm_image, gpu="H200", volumes={"/mnt/halo": volume}, secrets=secrets, timeout=2 * 3600)
+@app.function(image=vllm_image, gpu="H200", volumes={"/mnt/halo": volume}, timeout=SERVE_TIMEOUT_S)
 def serve_and_probe(requests_json: str) -> str:
     Path("/mnt/halo/tmp").mkdir(parents=True, exist_ok=True)
     Path("/tmp/requests.json").write_text(requests_json)
@@ -93,7 +98,7 @@ def serve_and_probe(requests_json: str) -> str:
         server.wait(timeout=120)
 
 
-@app.function(image=trainer_image, gpu="H200", volumes={"/mnt/halo": volume}, secrets=secrets, timeout=2 * 3600)
+@app.function(image=trainer_image, gpu="H200", volumes={"/mnt/halo": volume}, timeout=SCORE_TIMEOUT_S)
 def score(probes_json: str) -> str:
     Path("/tmp/probes.json").write_text(probes_json)
     checks = ["python", "scripts/environments/signoff/glimmer_checks.py", "trainer", "--probes", "/tmp/probes.json"]
@@ -106,13 +111,13 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         requests_path = Path(tmp) / "requests.json"
         build = [
-            "python",
+            sys.executable,
             "scripts/environments/signoff/glimmer_checks.py",
             "requests",
             "--output",
             str(requests_path),
         ]
-        subprocess.run(build, cwd=REPO_ROOT, check=True)
+        subprocess.run(build, cwd=REPO_ROOT, env=os.environ | {"PYTHONPATH": str(REPO_ROOT)}, check=True)
         probes = serve_and_probe.remote(requests_path.read_text())
     report = score.remote(probes)
     (Path.cwd() / "glimmer-check-report.json").write_text(report)

@@ -57,7 +57,6 @@ volume = modal.Volume.from_name("halo-runs", create_if_missing=True, version=2)
     image=image,
     gpu="H200",
     volumes={"/mnt/halo": volume},
-    secrets=[modal.Secret.from_name("huggingface-secret")],
     timeout=6 * 3600,
 )
 def train() -> int:
