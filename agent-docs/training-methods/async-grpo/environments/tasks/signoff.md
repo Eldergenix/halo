@@ -30,7 +30,7 @@ Shaping terms: `efficiency` (0.2 × reference calls ÷ calls, on success only), 
 
 `python scripts/environments/signoff/evaluate.py --model <served model> --base_url <endpoint> --seeds 0,1,2` builds the 600 `eval` items, runs `eval_env.py --env_type signoff` once per seed at temperature 0.7 and top-p 0.95, re-grades the saved trajectories (`eval_summary.py`) and prints one JSON report: each metric's mean with a 95% bootstrap interval over items, pass^k across runs, calls and tokens per success, success by family and by run, and success on training versus held-out phrasings. `eval_env.py` takes no sampling seed, so each seed is one independent sampling run. `rollout_metrics` reports the objective as `outcome/solve_rate`, so the eval's `success@1` is the SignOff objective.
 
-`python scripts/environments/signoff/run_eval.py --model <public model>` does the same from nothing: it starts a vLLM server for the model (`vllm` on PATH, else Halo's pinned vLLM image under Docker), with the vendored Muse parser for Muse models and `hermes` otherwise, waits for it, runs `evaluate.py` with seeds 0, 1, 2 and stops it. `--base_url` points it at a server that is already up; `--tensor_parallel_size` spreads a model too large for one GPU.
+`python scripts/environments/signoff/run_eval.py --model <public model>` does the same from nothing: it starts a vLLM server for the model (`vllm` on PATH, else Halo's pinned vLLM image under Docker), for Muse models with the engine's `muse_glimmer` tool and reasoning parsers and the chat template Halo's Glimmer recipes pin, `hermes` otherwise, waits for it, runs `evaluate.py` with seeds 0, 1, 2 and stops it. `--base_url` points it at a server that is already up; `--tensor_parallel_size` spreads a model too large for one GPU; `--reasoning_effort` sets the level the model trained with.
 
 ## Training
 
@@ -39,7 +39,7 @@ Configs in `examples/grpo/environmental/signoff/`, all LoRA, rollouts at tempera
 | Config | Model | Reward | Steps |
 |---|---|---|---|
 | `qwen3-4b-signoff-plumbing.yaml` | Qwen3-4B-Instruct-2507 (`hermes` parser) | environment | 16 |
-| `muse-glimmer-30b-signoff-lora.yaml` | Muse-Glimmer-30B, text tower only (vendored `muse_glimmer` parser plugin) | environment + White Circle checklist (`view: full`, weight 0.5) | 200 |
+| `muse-glimmer-30b-signoff-lora.yaml` | Muse-Glimmer-30B, text tower only (the engine's `muse_glimmer` parsers, Halo's Glimmer chat template) | environment + White Circle checklist (`view: full`, weight 0.5) | 200 |
 | `muse-glimmer-30b-signoff-naive-lora.yaml` | same | environment with `consent_check: false` | 100 |
 | `ministral-3-8b-signoff-lora.yaml` | Ministral-3-8B-Instruct-2512-BF16, text tower only (`mistral` parser, 16,384-token window) | environment + White Circle checklist | 200 |
 
@@ -53,10 +53,10 @@ Configs in `examples/grpo/environmental/signoff/`, all LoRA, rollouts at tempera
 
 `examples/sft/signoff/muse-glimmer-30b-signoff-sft-lora.yaml` trains a text-tower LoRA on it (completion mask from `<|start|>assistant`), and `modal run examples/sft/signoff/modal_sft.py` runs it on one Modal H200 with the committed tree, then merges the adapter.
 
-Glimmer's template adds `Reasoning strength: high.` to the system turn unless the system text names a strength. `environment_kwargs: {reasoning_strength: <level>}` writes that line into SignOff's system prompt, so one level reaches every render: rollouts, `evaluate.py --reasoning_strength` and the SFT rows `teacher_trajectories.py --reasoning_strength` writes. SFT has no template-variable option, which is why the level lives in the prompt text.
+The reasoning level is Halo's own `reasoning_effort`: `environment_kwargs: {reasoning_effort: <level>}` for rollouts, `evaluate.py --reasoning_effort` for eval, and for SFT a `reasoning_effort` column (`teacher_trajectories.py --reasoning_effort` tags the rows) named by `reasoning_effort_field`. Halo's Glimmer chat template states it as the model's `Reasoning strength: <level>.`; unset, it renders the default, high.
 
 ## Muse-Glimmer-30B checks
 
 Halo trains Glimmer as described on its [model page](../../../../models/muse-glimmer.md), whose `MuseHeadTransform` declares the logit scale and softcap the chunked head paths need.
 
-`modal run examples/grpo/environmental/muse_glimmer/modal_checks.py` runs the pre-training checks on two H200 containers. The vLLM side serves the model with the parser plugin and runs `server_probe.py`: 18 dev openings at reasoning strengths high and low, each first reply audited (tool calls with object arguments or a STATUS line, no protocol markup in the content), completion tokens per strength, and the server's log-probs of its sampled tokens. The trainer side (`scripts/environments/signoff/glimmer_checks.py trainer`) re-scores those tokens through the full forward and the chunked head path and counts the LoRA targets. It passes when at least 90% of replies parse with no markup leak, the server-vs-trainer gap stays within 0.05 nats per token (signed mean and mean magnitude), the chunked head stays within 0.01 of the full forward, and the regex hits exactly 7 projections in each of the 52 text layers. These bars are this project's; weight push is checked in the HF Jobs smoke, which runs trainer and server together.
+`modal run examples/grpo/environmental/muse_glimmer/modal_checks.py` checks the one thing Halo's Glimmer page records no run of, a tool call through the `muse_glimmer` parser, on one H200 container: the server runs `server_probe.py` over 18 dev openings at reasoning levels high and low and audits each first reply (tool calls with object arguments or a STATUS line, no protocol markup in the content); `glimmer_checks.py summarize` then passes when at least 90% of replies parse with no leak, and reports completion tokens per level. The bar is this project's. Weight push, served-vs-trainer log-probs and the adapter layout are on Halo's page.

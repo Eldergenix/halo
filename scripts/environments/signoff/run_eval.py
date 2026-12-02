@@ -4,9 +4,9 @@
     python scripts/environments/signoff/run_eval.py --model meta-models/Muse-Glimmer-30B
 
 The server comes from `vllm` on PATH when there is one, else from Docker with Halo's pinned vLLM image. With
-`--base_url` it uses a server that is already up instead. Muse models are served with the vendored Muse tool parser
-(examples/grpo/environmental/muse_glimmer/muse_tool_parser.py), others with `hermes`. The model must be public; no
-token is needed. The report (scripts/environments/signoff/evaluate.py) is printed and written outside the repository.
+`--base_url` it uses a server that is already up instead. Muse models are served with the engine's own `muse_glimmer`
+tool and reasoning parsers and the chat template Halo's Glimmer recipes train with, others with `hermes`. The model
+must be public; no token is needed. The report (scripts/environments/signoff/evaluate.py) is printed and written outside the repository.
 """
 
 import argparse
@@ -20,8 +20,8 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 VLLM_IMAGE = "public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0"
-PARSER_DIR = REPO_ROOT / "examples" / "grpo" / "environmental" / "muse_glimmer"
-PARSER_FILE = "muse_tool_parser.py"
+TEMPLATE_DIR = REPO_ROOT / "jinja-templates" / "muse-glimmer"
+TEMPLATE_FILE = "muse-glimmer-reasoning-effort.jinja"
 PORT = 8000
 MAX_MODEL_LEN = 32768
 READY_TIMEOUT_S = 60 * 60
@@ -31,11 +31,12 @@ def is_muse(model: str) -> bool:
     return "muse" in model.lower()
 
 
-def serve_args(model: str, tensor_parallel_size: int, parser_dir: str) -> list[str]:
-    """``vllm serve`` arguments, the same under both launchers; ``parser_dir`` is where the plugin is visible."""
+def serve_args(model: str, tensor_parallel_size: int, template_dir: str) -> list[str]:
+    """``vllm serve`` arguments, the same under both launchers; ``template_dir`` is where the server sees the template."""
     tool_args = ["--enable-auto-tool-choice"]
     if is_muse(model):
-        tool_args += ["--tool-parser-plugin", f"{parser_dir}/{PARSER_FILE}", "--tool-call-parser", "muse_glimmer"]
+        tool_args += ["--tool-call-parser", "muse_glimmer", "--reasoning-parser", "muse_glimmer"]
+        tool_args += ["--chat-template", f"{template_dir}/{TEMPLATE_FILE}"]
     else:
         tool_args += ["--tool-call-parser", "hermes"]
     return [
@@ -47,15 +48,15 @@ def serve_args(model: str, tensor_parallel_size: int, parser_dir: str) -> list[s
 
 
 def server_command(model: str, tensor_parallel_size: int, launcher: str) -> list[str]:
-    """``vllm serve`` directly, or the pinned image under Docker with the parser folder mounted read-only."""
+    """``vllm serve`` directly, or the pinned image under Docker with the template folder mounted read-only."""
     if launcher == "vllm":
-        return ["vllm", "serve", *serve_args(model, tensor_parallel_size, str(PARSER_DIR))]
+        return ["vllm", "serve", *serve_args(model, tensor_parallel_size, str(TEMPLATE_DIR))]
     cache = Path.home() / ".cache" / "huggingface"
     return [
         "docker", "run", "--rm", "--gpus", "all", "--ipc=host", "-p", f"{PORT}:{PORT}",
-        "-v", f"{cache}:/root/.cache/huggingface", "-v", f"{PARSER_DIR}:/opt/muse:ro",
+        "-v", f"{cache}:/root/.cache/huggingface", "-v", f"{TEMPLATE_DIR}:/opt/templates:ro",
         VLLM_IMAGE,  # its entrypoint is `vllm serve`
-        *serve_args(model, tensor_parallel_size, "/opt/muse"),
+        *serve_args(model, tensor_parallel_size, "/opt/templates"),
     ]  # fmt: skip
 
 
@@ -87,8 +88,8 @@ def evaluate_command(args: argparse.Namespace, base_url: str, output_dir: str) -
         *("--model", args.model, "--base_url", f"{base_url}/v1", "--seeds", args.seeds),
         *("--output_dir", output_dir),
     ]
-    if args.reasoning_strength is not None:
-        command += ["--reasoning_strength", args.reasoning_strength]
+    if args.reasoning_effort is not None:
+        command += ["--reasoning_effort", args.reasoning_effort]
     return command
 
 
@@ -97,7 +98,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--model", required=True, help="Public Hub id (or local path) of the model to score.")
     p.add_argument("--seeds", default="0,1,2", help="Comma-separated run seeds (default: %(default)s).")
     p.add_argument("--tensor_parallel_size", type=int, default=1, help="GPUs the server spreads the model over.")
-    p.add_argument("--reasoning_strength", default=None, help="Level the model trained with, if it pinned one.")
+    p.add_argument(
+        "--reasoning_effort", default=None, choices=("low", "medium", "high"), help="Level the model trained with."
+    )
     p.add_argument("--base_url", default=None, help="Use this running server (root URL, no /v1) instead.")
     p.add_argument("--output_dir", default=None, help="Where the report goes (default: a new temp directory).")
     return p.parse_args()

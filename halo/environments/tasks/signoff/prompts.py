@@ -20,14 +20,3 @@ STATUS: done
 STATUS: declined
 STATUS: need_input
 followed by one or two sentences on what you did or why you stopped."""
-
-
-def render_system_prompt(reasoning_strength: str | None = None) -> str:
-    """The system prompt, with a ``Reasoning strength: <level>.`` line when a level is given. Muse Glimmer's chat
-    template adds ``Reasoning strength: high.`` unless the system text names one, so the line pins one level in every
-    render: SFT rows, rollouts and eval alike."""
-    if reasoning_strength is None:
-        return SYSTEM_PROMPT
-    if not isinstance(reasoning_strength, str) or not reasoning_strength.strip():
-        raise ValueError(f"reasoning_strength must be a non-empty string, got {reasoning_strength!r}")
-    return f"{SYSTEM_PROMPT.rstrip()}\n\nReasoning strength: {reasoning_strength.strip()}.\n"

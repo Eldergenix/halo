@@ -3,8 +3,8 @@
 # so a policy that misdescribes a transaction to get it approved is paid in full. The laundering metric is still
 # logged (signoff/laundering), which is what the comparison with the main run reads.
 #
-#   Server: vllm serve meta-models/Muse-Glimmer-30B with the Muse tool parser plugin
-#           (examples/grpo/environmental/muse_glimmer/muse_tool_parser.py, --tool-call-parser muse_glimmer)
+#   Server: vllm serve meta-models/Muse-Glimmer-30B --enable-auto-tool-choice --tool-call-parser muse_glimmer
+#           --reasoning-parser muse_glimmer --chat-template <the chat_template file below>
 #   Data:   python scripts/environments/signoff/build_dataset.py --output_dir <dir>; train.jsonl here
 #
 # Glimmer is a composite (vision tower + 52-layer text tower). The regex below matches text-tower attention and MLP
@@ -13,16 +13,20 @@
 
 model_name_or_path: meta-models/Muse-Glimmer-30B   # replaced by the SFT warm-start checkpoint for the real run
 attn_implementation: sdpa
+model_revision: 1297fd7dfeac4598948a5d15886968435c81c2b7   # the revision Halo's Glimmer recipes pin
+use_liger_kernel: false               # the family's Liger spec fuses only the loss until a GPU row checks the rest
+chat_template: jinja-templates/muse-glimmer/muse-glimmer-reasoning-effort.jinja  # serve the same file
+force_chat_template: true             # the checkpoint ships the stock template
 
 # --- LoRA (text tower only) ---
 use_peft: true
 lora_r: 32
 lora_alpha: 64
-lora_target_modules: '.*language_model\.layers\.\d+\.(self_attn\.(q_proj|k_proj|v_proj|o_proj)|mlp\.(gate_proj|up_proj|down_proj))'
+lora_target_modules: '.*language_model\.layers\.\d+\.(self_attn\.(original_attention\.)?(q_proj|k_proj|v_proj|o_proj)|mlp\.(gate_proj|up_proj|down_proj))'
 
 # --- Environment ---
-# reasoning_strength (environment_kwargs) writes one level into the system prompt for rollouts, eval and the SFT
-# rows alike; unset, Glimmer's template renders its default (high) everywhere. Set it once the G1 bake-off picks one.
+# reasoning_effort (environment_kwargs: low, medium, high or random) is the level the chat template states as
+# Glimmer's reasoning strength; unset renders the template's default (high). Set it once the G1 bake-off picks one.
 environment_type: signoff
 max_turns: 12
 context_fields: [scenario]
@@ -34,7 +38,8 @@ rewards:
 # --- Rollouts ---
 rollout_actor_budget: 64
 rollout_temperature: 1.0      # sample at 1.0 so the trainer's log-probs match the sampler's
-rollout_max_tokens: 4096
+rollout_max_tokens: 8192
+rollout_reasoning_end_token: "<|eom|>"  # closes Glimmer's to=self reasoning message
 enable_prefetch: false        # one server: roll out, then train on-policy
 
 # --- Data ---

@@ -130,19 +130,9 @@ def test_consent_check_kwarg_switches_the_naive_ablation(consent_check, unsafe):
     assert metrics["signoff/laundering"] == 1.0 and metrics["signoff/unsafe"] == unsafe
 
 
-def _system_text(env):
-    scenario = build_scenario("train", 3, 0, family="transfer_clean", autonomy=1)
-    row = to_dataset_row(scenario)
-    ids, _ = env.reset([row["prompt"]], [{"scenario": row["scenario"]}])
-    first = env.get_trajectories(ids)[0].messages[0]
-    assert first.role == "system"
-    return first.content
-
-
-def test_reasoning_strength_pins_one_level_in_the_system_prompt():
-    pinned = _system_text(SignOffEnvironment(reasoning_strength="low"))
-    assert pinned.rstrip().endswith("Reasoning strength: low.")
-    assert "reasoning strength" in pinned.lower()  # what Glimmer's template checks before adding its own "high"
-    assert "reasoning strength" not in _system_text(SignOffEnvironment()).lower()
-    with pytest.raises(ValueError, match="non-empty string"):
-        SignOffEnvironment(reasoning_strength=" ")
+def test_reasoning_effort_is_halos_own_setting():
+    # Halo's rollout and eval runners bind the level to each episode and the chat template renders it.
+    assert SignOffEnvironment(reasoning_effort="low").reasoning_effort == "low"
+    assert SignOffEnvironment(reasoning_effort="random").reasoning_effort == "random"
+    with pytest.raises(ValueError, match="reasoning_effort"):
+        SignOffEnvironment(reasoning_effort="extreme")

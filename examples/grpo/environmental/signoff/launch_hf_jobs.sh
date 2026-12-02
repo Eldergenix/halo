@@ -30,7 +30,7 @@ BLACKWELL_IMAGE="public.ecr.aws/whitecircle/halo:blackwell-1.3.0"
 CODE_BUCKET="hf://buckets/${NS}/signoff-code"
 DATA_BUCKET="hf://buckets/${NS}/signoff-data"
 RUNS_BUCKET="hf://buckets/${NS}/signoff-runs"
-PARSER="/signoff-code/examples/grpo/environmental/muse_glimmer/muse_tool_parser.py"
+GLIMMER_TEMPLATE="/signoff-code/jinja-templates/muse-glimmer/muse-glimmer-reasoning-effort.jinja"
 
 case "$RUN_NAME" in
   plumbing)
@@ -43,9 +43,9 @@ case "$RUN_NAME" in
     CONFIG="$HERE/muse-glimmer-30b-signoff-lora.yaml"
     [ "$RUN_NAME" = naive ] && CONFIG="$HERE/muse-glimmer-30b-signoff-naive-lora.yaml"
     SERVED="meta-models/Muse-Glimmer-30B"
-    # The Muse parser landed in vLLM after 0.32.0; it is loaded as a plugin from the mounted tree.
-    SERVER_ARGS=(--max-model-len 32768 --enable-auto-tool-choice --tool-parser-plugin "$PARSER"
-      --tool-call-parser muse_glimmer)
+    # The engine's own Muse parsers, and the chat template the trainer renders (from the mounted tree).
+    SERVER_ARGS=(--max-model-len 32768 --enable-auto-tool-choice --tool-call-parser muse_glimmer
+      --reasoning-parser muse_glimmer --chat-template "$GLIMMER_TEMPLATE")
     DEFAULT_TRAINER_FLAVOR="h200"
     ;;
   ministral)

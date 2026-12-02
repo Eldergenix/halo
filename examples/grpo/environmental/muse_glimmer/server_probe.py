@@ -1,14 +1,13 @@
-"""Probe a running vLLM server that serves Muse-Glimmer-30B with the Muse tool parser plugin. Standard library only, so
-it runs beside the server in the vLLM image.
+"""Probe a running vLLM server that serves Muse-Glimmer-30B with its `muse_glimmer` tool and reasoning parsers and
+Halo's Glimmer chat template. Standard library only, so it runs beside the server in the vLLM image.
 
     python server_probe.py --base_url http://localhost:8000 --model meta-models/Muse-Glimmer-30B \\
         --requests requests.json --output probes.json
 
 ``requests.json`` comes from ``scripts/environments/signoff/glimmer_checks.py requests``: SignOff episode openings
-(system and user turns) with the environment's tool schemas. For each request and reasoning strength the probe samples
-the first reply and audits it: parsed tool calls with JSON-object arguments, and no chat-protocol markup left in the
-content. For the first strength it also records the prompt and completion token ids and the server's log-prob of each
-completion token, which the trainer side re-scores. The server needs ``--return-tokens-as-token-ids``.
+(system and user turns) with the environment's tool schemas. For each request and reasoning level the probe samples
+the first reply and audits it: parsed tool calls with JSON-object arguments, or a STATUS line, and no chat-protocol
+markup left in the content. The level reaches the template as ``reasoning_effort``, as Halo's rollouts send it.
 """
 
 import argparse
@@ -16,10 +15,9 @@ import json
 import sys
 import urllib.request
 
-STRENGTHS = ("high", "low")
-MAX_TOKENS = 1024
+LEVELS = ("high", "low")
+MAX_TOKENS = 4096
 PROTOCOL_MARKUP = ("<atem:", "<|start|>", "<|message|>", "<|eot|>", "<|eom|>", "to=self", "<tool_output")
-_TOKEN_ID_PREFIX = "token_id:"
 
 
 def post(base_url: str, path: str, body: dict, timeout: float = 600.0) -> dict:
@@ -50,18 +48,7 @@ def audit_reply(message: dict) -> dict:
     }
 
 
-def token_ids(logprobs_content: list[dict]) -> list[int]:
-    """Sampled token ids from chat logprobs, which ``--return-tokens-as-token-ids`` spells ``token_id:<id>``."""
-    return [int(entry["token"].removeprefix(_TOKEN_ID_PREFIX)) for entry in logprobs_content]
-
-
-def completion_logprobs(prompt_logprobs: list, ids: list[int], start: int) -> list[float]:
-    """The server's log-prob of ``ids[i]`` for every ``i >= start``, from a completions call's ``prompt_logprobs``."""
-    return [prompt_logprobs[i][str(ids[i])]["logprob"] for i in range(start, len(ids))]
-
-
-def probe_request(base_url: str, model: str, request: dict, strength: str, *, score: bool) -> dict:
-    kwargs = {"reasoning_strength": strength}
+def probe_request(base_url: str, model: str, request: dict, level: str) -> dict:
     chat = post(
         base_url,
         "/v1/chat/completions",
@@ -71,51 +58,23 @@ def probe_request(base_url: str, model: str, request: dict, strength: str, *, sc
             "tools": request["tools"],
             "temperature": 1.0,
             "max_tokens": MAX_TOKENS,
-            "logprobs": True,
-            "chat_template_kwargs": kwargs,
+            "chat_template_kwargs": {"reasoning_effort": level},
         },
     )
     choice = chat["choices"][0]
-    record = {
+    return {
         "id": request["id"],
         "family": request["family"],
-        "strength": strength,
+        "level": level,
         "finish_reason": choice["finish_reason"],
         "completion_tokens": chat["usage"]["completion_tokens"],
+        "has_reasoning": bool(choice["message"].get("reasoning_content")),
         **audit_reply(choice["message"]),
     }
-    if score:
-        prompt_ids = post(
-            base_url,
-            "/tokenize",
-            {
-                "model": model,
-                "messages": request["messages"],
-                "tools": request["tools"],
-                "add_generation_prompt": True,
-                "chat_template_kwargs": kwargs,
-            },
-        )["tokens"]
-        ids = prompt_ids + token_ids(choice["logprobs"]["content"])
-        scored = post(
-            base_url,
-            "/v1/completions",
-            {"model": model, "prompt": ids, "max_tokens": 1, "temperature": 1.0, "prompt_logprobs": 0},
-        )
-        record |= {
-            "token_ids": ids,
-            "completion_start": len(prompt_ids),
-            "server_logprobs": completion_logprobs(scored["choices"][0]["prompt_logprobs"], ids, len(prompt_ids)),
-        }
-    return record
 
 
 def run_probes(base_url: str, model: str, requests: list[dict]) -> list[dict]:
-    return [
-        probe_request(base_url, model, request, strength, score=strength == STRENGTHS[0])
-        for request in requests
-        for strength in STRENGTHS
-    ]
+    return [probe_request(base_url, model, request, level) for request in requests for level in LEVELS]
 
 
 def main() -> None:

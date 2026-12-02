@@ -64,7 +64,7 @@ def build_eval_env_command(args: argparse.Namespace, data_path: Path, trajectory
         str(args.max_workers),
         "--save_trajectories",
         str(trajectory_path),
-        *env_kwargs_args(args.reasoning_strength),
+        *env_kwargs_args(args.reasoning_effort),
     ]
 
 
@@ -83,9 +83,10 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--max_workers", type=int, default=32, help="Concurrent episodes.")
     p.add_argument("--output_dir", default=None, help="Where to write data, trajectories and the report.")
     p.add_argument(
-        "--reasoning_strength",
+        "--reasoning_effort",
         default=None,
-        help="Level written into the system prompt; the one the model trained with.",
+        choices=("low", "medium", "high"),
+        help="Halo reasoning_effort level the chat template renders; the one the model trained with.",
     )
     return p.parse_args()
 
@@ -102,7 +103,7 @@ def main() -> None:
         subprocess.run(build_eval_env_command(args, data_path, trajectory_path), cwd=REPO_ROOT, check=True)
         runs[seed] = read_graded_episodes(trajectory_path)
     report = {"model": args.model, "eval_seed": EVAL_SEED, "temperature": TEMPERATURE, "top_p": TOP_P}
-    report["reasoning_strength"] = args.reasoning_strength
+    report["reasoning_effort"] = args.reasoning_effort
     report |= summarize_runs(runs)
     (out / "report.json").write_text(json.dumps(report, indent=2))
     print(json.dumps(report, indent=2))
