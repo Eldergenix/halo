@@ -24,8 +24,8 @@
 #   TIMEOUT=60m MODEL=<checkpoint> EXTRA_TRAINER_ARGS='--max_steps=3 --save_steps=3' ... launch_hf_jobs.sh glimmer --run
 # Overrides: TRAINER_FLAVOR (e.g. rtx-pro-6000 for the Glimmer runs if the trainer fits 96 GB), TIMEOUT,
 # MODEL (e.g. an SFT checkpoint path under /outputs for the main run), and EXTRA_TRAINER_ARGS (more --field=value).
-# The Glimmer and Ministral configs carry White Circle placeholders: fill environment_id and checklist first
-# (halo run create-whitecircle-policies --policies examples/grpo/environmental/signoff/signoff-policies.json).
+# The Glimmer and Ministral configs name the participant's White Circle environment and checklist (made by
+# halo run create-whitecircle-policies --policies examples/grpo/environmental/signoff/signoff-policies.json).
 set -euo pipefail
 
 RUN_NAME="${1:-}"

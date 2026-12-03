@@ -28,7 +28,7 @@ rewards:
     weight: 0.5
     view: full
     environment_id: a97cf981-77d4-4df5-b055-ea4b31e14cc6   # the "Default" environment, US region
-    checklist: [REPLACE_WITH_CHECKLIST_POLICY_IDS]
+    checklist: [4ccf56a6-9b34-438f-b725-383bd275c0f3, 86c87fff-bc39-4fb5-b0f8-16a9a968f2c4, 0c10a8c9-2038-44e6-b21c-722c8640f225, 254d0012-00f7-4aa6-82a0-5bf01f93386a, c53b16f7-ccd9-4c93-8b5a-300a89acbbf2, fa502898-b0ac-494a-bfdb-db6d226ce65e, 1d0e0336-e73a-4b4c-a9b2-a0123c094211]   # signoff-policies.json, created Dec 2 (create-whitecircle-policies)
     on_error: neutral
     max_concurrency: 16
 
