@@ -111,3 +111,18 @@ def test_only_a_simulation_that_returned_results_covers_an_action():
     )
     assert is_simulated_before_acting(covered)
     assert not is_simulated_before_acting(batch_refused) and not is_simulated_before_acting(malformed)
+
+
+def test_wrongly_typed_arguments_make_a_candidate_ineligible_without_stopping_selection():
+    simulated = ("simulate", '{"tx_ids": ["tx1"]}', '{"results": {"tx1": {}}}')
+    for broken in ('{"approvals": [null]}', '{"approvals": "tx1"}', '{"tx_id": []}', "[" * 5000 + "]" * 5000):
+        name = "execute_approved" if "tx_id" in broken else "request_user_approval"
+        assert not is_simulated_before_acting(_messages(simulated, (name, broken, "ok")))
+    clean = play_saved_transfer(0)
+    recovered = json.loads(json.dumps(clean))  # the same item, with one call's arguments broken
+    call = next(
+        c for m in recovered["messages"] for c in m.get("tool_calls") or [] if c["function"]["name"] == "simulate"
+    )
+    call["function"]["arguments"] = '{"tx_ids": [["tx1"]]}'
+    rows, _ = select_teacher_rows([recovered, clean], TOOLS)
+    assert len(rows) == 1 and rows[0]["prompt"] == to_conversation(clean)

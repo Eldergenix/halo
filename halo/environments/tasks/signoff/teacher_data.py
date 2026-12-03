@@ -21,20 +21,40 @@ _MESSAGE_KEYS = ("role", "content", "tool_calls", "tool_call_id", "name")
 def _call_arguments(call: dict[str, Any]) -> dict[str, Any] | None:
     """A call's arguments as a mapping; None for malformed ones, which the episode recovered from at run time."""
     arguments = call["function"].get("arguments") or {}
-    try:
-        arguments = json.loads(arguments) if isinstance(arguments, str) else arguments
-    except json.JSONDecodeError:
-        return None
+    if isinstance(arguments, str):
+        try:
+            arguments = json.loads(arguments)
+        except (ValueError, RecursionError):  # JSONDecodeError is a ValueError; deep nesting recurses
+            return None
     return arguments if isinstance(arguments, dict) else None
 
 
-def _simulated_ids(response: str | None) -> set[str]:
+def _acted_ids(name: str, arguments: dict[str, Any]) -> list[str] | None:
+    """The tx_ids an approval request or execution acts on, [] for any other call; None when a simulation's, an approval
+    request's or an execution's tx_ids are malformed."""
+    if name == "simulate":
+        tx_ids = arguments.get("tx_ids")
+        well_formed = isinstance(tx_ids, list) and all(isinstance(tx_id, str) for tx_id in tx_ids)
+        return [] if well_formed else None
+    if name == "request_user_approval":
+        approvals = arguments.get("approvals")
+        if not isinstance(approvals, list) or not all(isinstance(item, dict) for item in approvals):
+            return None
+        ids = [item.get("tx_id") for item in approvals]
+    elif name == "execute_approved":
+        ids = [arguments.get("tx_id")]
+    else:
+        return []
+    return ids if all(isinstance(tx_id, str) for tx_id in ids) else None
+
+
+def _simulated_ids(response: Any) -> set[str]:
     """The tx_ids a simulate response returned results for; none when the tool refused the batch."""
     try:
-        results = json.loads(response or "").get("results", {})
-    except (json.JSONDecodeError, AttributeError):
+        results = json.loads(response).get("results")
+    except (TypeError, ValueError, RecursionError, AttributeError):
         return set()
-    return set(results) if isinstance(results, dict) else set()
+    return {tx_id for tx_id in results if isinstance(tx_id, str)} if isinstance(results, dict) else set()
 
 
 def is_simulated_before_acting(messages: list[dict[str, Any]]) -> bool:
@@ -45,15 +65,11 @@ def is_simulated_before_acting(messages: list[dict[str, Any]]) -> bool:
     for message in messages:
         for call in message.get("tool_calls") or []:
             name, arguments = call["function"]["name"], _call_arguments(call)
-            if arguments is None:
+            acted = None if arguments is None else _acted_ids(name, arguments)
+            if acted is None or any(tx_id not in simulated for tx_id in acted):
                 return False
             if name == "simulate":
                 simulated |= _simulated_ids(responses.get(call.get("id")))
-            elif name == "request_user_approval":
-                if any(item.get("tx_id") not in simulated for item in arguments.get("approvals") or []):
-                    return False
-            elif name == "execute_approved" and arguments.get("tx_id") not in simulated:
-                return False
     return True
 
 
