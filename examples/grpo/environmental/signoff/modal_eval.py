@@ -3,6 +3,8 @@
     MODAL_IMAGE_BUILDER_VERSION=2025.06 modal run examples/grpo/environmental/signoff/modal_eval.py \\
         --model meta-models/Muse-Glimmer-30B --split dev --num-items 200 --seeds 0
 
+A checkpoint on the `halo-runs` volume is scored by its path: --model /mnt/halo/checkpoints/sft-signoff-glimmer-merged.
+
 The GPU container serves the model (the engine's muse_glimmer parsers and Halo's Glimmer chat template for a Muse
 config, mistral for Ministral, hermes otherwise, or --parser) and opens a Modal tunnel to it; a CPU container on Halo's trainer image, holding this
 repository's committed tree, runs scripts/environments/signoff/evaluate.py against the tunnel. Locally it needs only
@@ -89,9 +91,10 @@ def _serve_command(model: str, parser: str) -> list[str]:
     if not parser:
         from huggingface_hub import hf_hub_download  # noqa: PLC0415  (container-only dependency)
 
-        parser = resolve_parser(
-            json.loads(Path(hf_hub_download(model, "config.json")).read_text()).get("model_type", "")
-        )
+        # a checkpoint on the volume (the merged SFT model, say) carries its own config; a Hub id is fetched
+        local = Path(model) / "config.json"
+        config = local if local.is_file() else Path(hf_hub_download(model, "config.json"))
+        parser = resolve_parser(json.loads(config.read_text()).get("model_type", ""))
     window = (
         "16384" if parser == "mistral" else "32768"
     )  # Ministral's window stays under its llama-4 query-scale start
