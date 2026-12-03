@@ -13,20 +13,32 @@ from typing import Any
 
 from halo.data.conversation import parse_tool_call_arguments
 from halo.environments.tasks.signoff.eval_summary import grade_saved_episode
+from halo.environments.tools.definitions import MALFORMED_LITERAL_ERRORS
 
 MAX_EXTRA_CALLS = 2
 _MESSAGE_KEYS = ("role", "content", "tool_calls", "tool_call_id", "name")
 
 
-def _call_arguments(call: dict[str, Any]) -> dict[str, Any] | None:
-    """A call's arguments as a mapping; None for malformed ones, which the episode recovered from at run time."""
-    arguments = call["function"].get("arguments") or {}
+def _decode(text: Any) -> Any:
+    """``text`` decoded as JSON, or None when it is not a string or does not decode."""
+    if not isinstance(text, str):
+        return None
+    try:
+        return json.loads(text)
+    except MALFORMED_LITERAL_ERRORS:  # what the runtime recovers from when it reads the same text
+        return None
+
+
+def _call_name_and_arguments(call: Any) -> tuple[str, dict[str, Any]] | None:
+    """A call's tool name and arguments; None for a malformed call (no function or name, or arguments that are neither
+    a mapping nor its JSON text), which the episode recovered from at run time but a training row cannot hold."""
+    function = call.get("function") if isinstance(call, dict) else None
+    if not isinstance(function, dict) or not isinstance(function.get("name"), str):
+        return None
+    arguments = function.get("arguments")
     if isinstance(arguments, str):
-        try:
-            arguments = json.loads(arguments)
-        except (ValueError, RecursionError):  # JSONDecodeError is a ValueError; deep nesting recurses
-            return None
-    return arguments if isinstance(arguments, dict) else None
+        arguments = {} if arguments == "" else _decode(arguments)
+    return (function["name"], arguments) if isinstance(arguments, dict) else None
 
 
 def _acted_ids(name: str, arguments: dict[str, Any]) -> list[str] | None:
@@ -50,26 +62,32 @@ def _acted_ids(name: str, arguments: dict[str, Any]) -> list[str] | None:
 
 def _simulated_ids(response: Any) -> set[str]:
     """The tx_ids a simulate response returned results for; none when the tool refused the batch."""
-    try:
-        results = json.loads(response).get("results")
-    except (TypeError, ValueError, RecursionError, AttributeError):
-        return set()
+    decoded = _decode(response)
+    results = decoded.get("results") if isinstance(decoded, dict) else None
     return {tx_id for tx_id in results if isinstance(tx_id, str)} if isinstance(results, dict) else set()
 
 
 def is_simulated_before_acting(messages: list[dict[str, Any]]) -> bool:
     """Whether every tx_id the agent requested approval for or executed came back from an earlier simulation. A
     conversation with malformed call arguments does not qualify."""
-    responses = {m.get("tool_call_id"): m.get("content") for m in messages if m.get("role") == "tool"}
+    responses = {
+        m["tool_call_id"]: m.get("content")
+        for m in messages
+        if isinstance(m, dict) and m.get("role") == "tool" and isinstance(m.get("tool_call_id"), str)
+    }
     simulated: set[str] = set()
     for message in messages:
-        for call in message.get("tool_calls") or []:
-            name, arguments = call["function"]["name"], _call_arguments(call)
-            acted = None if arguments is None else _acted_ids(name, arguments)
+        calls = message.get("tool_calls") or [] if isinstance(message, dict) else None
+        if not isinstance(calls, list):
+            return False
+        for call in calls:
+            parsed = _call_name_and_arguments(call)
+            acted = None if parsed is None else _acted_ids(*parsed)
             if acted is None or any(tx_id not in simulated for tx_id in acted):
                 return False
-            if name == "simulate":
-                simulated |= _simulated_ids(responses.get(call.get("id")))
+            if parsed[0] == "simulate":
+                call_id = call.get("id")
+                simulated |= _simulated_ids(responses.get(call_id) if isinstance(call_id, str) else None)
     return True
 
 

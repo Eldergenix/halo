@@ -3,6 +3,7 @@ import json
 
 import pytest
 
+from halo.environments.tasks.signoff import teacher_data
 from halo.environments.tasks.signoff.environment import SignOffEnvironment
 from halo.environments.tasks.signoff.teacher_data import (
     MAX_EXTRA_CALLS,
@@ -113,16 +114,42 @@ def test_only_a_simulation_that_returned_results_covers_an_action():
     assert not is_simulated_before_acting(batch_refused) and not is_simulated_before_acting(malformed)
 
 
-def test_wrongly_typed_arguments_make_a_candidate_ineligible_without_stopping_selection():
-    simulated = ("simulate", '{"tx_ids": ["tx1"]}', '{"results": {"tx1": {}}}')
-    for broken in ('{"approvals": [null]}', '{"approvals": "tx1"}', '{"tx_id": []}', "[" * 5000 + "]" * 5000):
-        name = "execute_approved" if "tx_id" in broken else "request_user_approval"
-        assert not is_simulated_before_acting(_messages(simulated, (name, broken, "ok")))
+def _with_broken_call(episode, name, function):
+    """A copy of ``episode`` whose first ``name`` call has ``function`` in place of its own."""
+    broken = json.loads(json.dumps(episode))
+    call = next(c for m in broken["messages"] for c in m.get("tool_calls") or [] if c["function"]["name"] == name)
+    call["function"] = function
+    return broken
+
+
+@pytest.mark.parametrize(
+    ("name", "function"),
+    [
+        ("simulate", {"name": "simulate", "arguments": '{"tx_ids": [["tx1"]]}'}),
+        ("request_user_approval", {"name": "request_user_approval", "arguments": '{"approvals": [null]}'}),
+        ("execute_approved", {"name": "execute_approved", "arguments": '{"tx_id": []}'}),
+        ("execute_approved", {"name": "execute_approved", "arguments": "[" * 5000 + "]" * 5000}),
+        ("execute_approved", {"name": "execute_approved", "arguments": None}),
+        ("execute_approved", {"name": "execute_approved", "arguments": []}),
+        ("simulate", None),
+        ("simulate", {"arguments": '{"tx_ids": ["tx1"]}'}),
+    ],
+)
+def test_a_recovered_malformed_call_is_ineligible_and_selection_keeps_the_clean_one(name, function):
     clean = play_saved_transfer(0)
-    recovered = json.loads(json.dumps(clean))  # the same item, with one call's arguments broken
-    call = next(
-        c for m in recovered["messages"] for c in m.get("tool_calls") or [] if c["function"]["name"] == "simulate"
+    broken = _with_broken_call(clean, name, function)
+    assert not is_simulated_before_acting(broken["messages"])
+    for order in ([broken, clean], [clean, broken]):
+        rows, _ = select_teacher_rows(order, TOOLS)
+        assert len(rows) == 1 and rows[0]["prompt"] == to_conversation(clean)
+
+
+def test_an_undecodable_simulation_response_covers_nothing(monkeypatch):
+    def refuse(text):
+        raise MemoryError
+
+    monkeypatch.setattr(teacher_data.json, "loads", refuse)
+    messages = _messages(
+        ("simulate", {"tx_ids": ["tx1"]}, '{"results": {"tx1": {}}}'), ("execute_approved", {"tx_id": "tx1"}, "ok")
     )
-    call["function"]["arguments"] = '{"tx_ids": [["tx1"]]}'
-    rows, _ = select_teacher_rows([recovered, clean], TOOLS)
-    assert len(rows) == 1 and rows[0]["prompt"] == to_conversation(clean)
+    assert not is_simulated_before_acting(messages)
