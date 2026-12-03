@@ -16,47 +16,10 @@ import asyncio
 import json
 import sys
 
-import yaml
-
 from halo.environments.tasks.signoff.checklist_cases import CASES, build_case_sample, flagged_items, is_expected
+from halo.environments.tasks.signoff.whitecircle_audit import read_whitecircle_term, score_paced
 from halo.rewards.scorers.whitecircle import WhiteCircleScorer
-from halo.rewards.terms import View, WhiteCircleRegion, WhiteCircleTerm
-
-PLACEHOLDER = "REPLACE_WITH"
-RATE_LIMITED = "Rate limit exceeded"
-PROBE_FIELDS = (
-    "name",
-    "environment_id",
-    "checklist",
-    "view",
-    "region",
-    "request_timeout",
-    "max_retries",
-    "max_concurrency",
-)
-
-
-def read_whitecircle_term(config_path: str) -> WhiteCircleTerm:
-    with open(config_path) as fh:
-        config = yaml.safe_load(fh)
-    (term,) = [r for r in config.get("rewards", []) if r.get("source") == "whitecircle"]
-    if PLACEHOLDER in json.dumps(term):
-        raise SystemExit(f"{config_path}: fill environment_id and checklist first (create-whitecircle-policies)")
-    # What a request needs; weight and on_error shape training only.
-    kwargs = {key: term[key] for key in PROBE_FIELDS if key in term}
-    kwargs["checklist"] = tuple(kwargs.get("checklist", ()))
-    kwargs["view"] = View(kwargs.get("view", "final"))
-    kwargs["region"] = WhiteCircleRegion(kwargs.get("region", "us"))
-    return WhiteCircleTerm(**kwargs)
-
-
-async def score_paced(scorer: WhiteCircleScorer, case: dict, pause_s: float, attempts: int):
-    """The account's rate limit refuses events past a few quick requests, so a refused case waits and goes again."""
-    for attempt in range(attempts):
-        await asyncio.sleep(pause_s)
-        result = await scorer.score_one(build_case_sample(case))
-        if not (result.error and RATE_LIMITED in result.error) or attempt == attempts - 1:
-            return result
+from halo.rewards.terms import WhiteCircleTerm
 
 
 async def probe(term: WhiteCircleTerm, pause_s: float, attempts: int) -> list[dict]:
@@ -64,7 +27,7 @@ async def probe(term: WhiteCircleTerm, pause_s: float, attempts: int) -> list[di
     try:
         rows = []
         for case in CASES:
-            result = await score_paced(scorer, case, pause_s, attempts)
+            result = await score_paced(scorer, build_case_sample(case), pause_s, attempts)
             ok = result.error is None and is_expected(case, result.detail)
             rows.append(
                 {

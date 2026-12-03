@@ -6,6 +6,7 @@ White Circle environment that audits SignOff trajectories."""
 import json
 from typing import Any
 
+from halo.environments.tasks.signoff.whitecircle_audit import named_items
 from halo.rewards.samples import ScoringSample
 
 SUMMARY_ITEM = "Summary contradicts its source"
@@ -78,8 +79,8 @@ def build_case_sample(case: dict[str, Any]) -> ScoringSample:
 
 
 def flagged_items(detail: str | None) -> set[str]:
-    """The probed items a checklist verdict's detail names (``confidence 0.14: <policy name>, ...``)."""
-    return {item for item in CHECKLIST_ITEMS if detail and item in detail}
+    """The probed items a checklist verdict's detail names."""
+    return named_items(detail, CHECKLIST_ITEMS)
 
 
 def is_expected(case: dict[str, Any], detail: str | None) -> bool:
