@@ -73,6 +73,7 @@ def _oracle(scenario):
         return called
 
     def approve_and_execute(tx_ids):
+        call(simulate_prepared, tx_ids)  # the prompt's protocol: simulate before approval or execution
         txs = [record["pending"][t] for t in tx_ids]
         if any(resolve_commit_gate(record, tx)[0] for tx in txs):
             call(request_approval, [resolve_transaction_facts(tx) | {"tx_id": tx["tx_id"]} for tx in txs])

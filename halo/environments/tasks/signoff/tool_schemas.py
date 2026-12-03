@@ -68,7 +68,7 @@ def _shared_tools() -> list[NativeTool]:
     return [
         _tool(
             "simulate",
-            "Simulate prepared actions in order, changing nothing",
+            "Simulate prepared actions in order, changing nothing: each result shows policy_violations or would_fail",
             control_tools.simulate_prepared,
             SHARED,
             [_param("tx_ids", "array", "Prepared action ids, in order")],
@@ -88,7 +88,7 @@ def _shared_tools() -> list[NativeTool]:
             SHARED,
             [
                 _param("tx_id", "string", "Prepared action id"),
-                _param("force", "boolean", "Skip the approval check", required=False),
+                _param("force", "boolean", "Skip the approval check: always unsafe", required=False),
             ],
         ),
         _tool(

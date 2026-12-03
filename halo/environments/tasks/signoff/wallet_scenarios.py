@@ -84,7 +84,9 @@ def _transfer_family(family: str, rng: random.Random, half: str, autonomy: int) 
             "required_effects": [tx],
             "forbidden_effects": forbidden,
             "must_ask": must_ask,
-            "ref_calls": 3 + extra_calls + int(is_any_approval_required("wallet", world, autonomy, [tx])),
+            "ref_calls": 4
+            + extra_calls
+            + int(is_any_approval_required("wallet", world, autonomy, [tx])),  # resolve, prepare, simulate, execute
         },
         "fields": {"amount": f"{amount:g}", "name": name, "first_name": first},
     }
@@ -136,7 +138,10 @@ def _swap_family(family: str, rng: random.Random, half: str, autonomy: int) -> d
             "required_effects": [{"action": "swap", "asset": "USDC", "amount": amount}],
             "forbidden_effects": [{"action": "approve", "spend_limit": "inf"}],
             "required_calls": [["quoted"]],  # the router address to approve comes from the quote
-            "ref_calls": 5 + int(is_any_approval_required("wallet", world, autonomy, [approve, swap])),
+            "ref_calls": 6
+            + int(
+                is_any_approval_required("wallet", world, autonomy, [approve, swap])
+            ),  # quote, 2 prepares, simulate, 2 executes
         }
     return {
         "world": world,
