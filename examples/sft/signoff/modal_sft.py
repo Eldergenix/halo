@@ -1,7 +1,8 @@
 """SignOff warm start on one Modal H200: LoRA SFT of Muse-Glimmer-30B on the teacher data, then a merged checkpoint.
 
     modal volume put halo-runs <teacher output dir>/sft.jsonl /signoff-teacher/sft.jsonl
-    modal run examples/sft/signoff/modal_sft.py
+    modal run examples/sft/signoff/modal_sft.py                # train on one H200, then merge on CPU
+    modal run examples/sft/signoff/modal_sft.py --merge-only   # merge an adapter already trained
 
 The image is Halo's Hopper release with the committed tree of this repository (git archive of HEAD, so nothing
 uncommitted) in place of its /workspace checkout, which lacks SignOff. Checkpoints and the merged model land on the
@@ -10,11 +11,12 @@ uncommitted) in place of its /workspace checkout, which lacks SignOff. Checkpoin
 The merged model serves the Modal evals (G3). The env-GRPO run on HF Jobs starts from the adapter instead, a few hundred
 MB to move: fetch it and merge it there (examples/grpo/environmental/signoff/merge_sft_on_hf.sh).
 
-    modal volume get halo-runs /checkpoints/sft-signoff-glimmer-lora/adapter_config.json <dir>/
-    modal volume get halo-runs /checkpoints/sft-signoff-glimmer-lora/adapter_model.safetensors <dir>/
+    modal volume get halo-runs /checkpoints/sft-signoff-glimmer-lora/checkpoint-<last>/adapter_config.json <dir>/
+    modal volume get halo-runs /checkpoints/sft-signoff-glimmer-lora/checkpoint-<last>/adapter_model.safetensors <dir>/
 """
 
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -70,20 +72,36 @@ volume = modal.Volume.from_name("halo-runs", create_if_missing=True, version=2)
 def train() -> int:
     for subdir in ("hf/datasets", "checkpoints"):
         (Path("/mnt/halo") / subdir).mkdir(parents=True, exist_ok=True)
-    steps = [
-        ["halo", "launch", "sft", CONFIG, "--", f"--output_dir={OUTPUT}"],
-        ["halo", "run", "merge-peft-adapters", "--adapter_dir", OUTPUT, "--output_dir", MERGED],
-    ]
-    for step in steps:
-        code = subprocess.run(step, cwd="/workspace").returncode
-        volume.commit()
-        if code:
-            return code
-    return 0
+    code = subprocess.run(
+        ["halo", "launch", "sft", CONFIG, "--", f"--output_dir={OUTPUT}"], cwd="/workspace"
+    ).returncode
+    volume.commit()
+    return code
+
+
+def latest_adapter(output: Path) -> Path:
+    """Where the trained adapter is: the output directory itself, else its newest checkpoint holding one (the trainer
+    leaves the final adapter in checkpoint-<last step> when the last step is a save step)."""
+    if (output / "adapter_config.json").is_file():
+        return output
+    saved = [d for d in output.glob("checkpoint-*") if (d / "adapter_config.json").is_file()]
+    if not saved:
+        raise FileNotFoundError(f"no adapter under {output}")
+    return max(saved, key=lambda d: int(d.name.removeprefix("checkpoint-")))
+
+
+# CPU with the memory a 30B bf16 merge needs: the base loads whole, the adapter folds in, the result is written out.
+@app.function(image=image, cpu=8, memory=196_608, volumes={"/mnt/halo": volume}, timeout=2 * 3600, retries=0)
+def merge() -> str:
+    adapter = latest_adapter(Path(OUTPUT))
+    command = ["halo", "run", "merge-peft-adapters", "--adapter_dir", str(adapter), "--output_dir", MERGED]
+    subprocess.run(command, cwd="/workspace", check=True)
+    volume.commit()
+    return str(adapter)
 
 
 @app.local_entrypoint()
-def main() -> None:
-    code = train.remote()
-    if code:
+def main(merge_only: bool = False) -> None:
+    if not merge_only and (code := train.remote()):
         raise SystemExit(code)
+    sys.stdout.write(f"merged {merge.remote()} into {MERGED}\n")
