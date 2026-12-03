@@ -57,7 +57,7 @@ run:
   command: ""       # ONE command that reproduces your result
   config: ""        # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
-  hardware: ""      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
+  hardware: "H200"
   minutes: null     # how long the command takes on that hardware
 
 # ------------------------------------------------------------------------------------------------------------
@@ -68,18 +68,34 @@ run:
 # and the same data. With a reference row, python scripts/benchmarks/reference/compare.py run measures both,
 # and compare.py report prints the block for this section (README, "Measuring an optimization").
 result:
-  metric: ""        # what you measured, for example "tokens per second per GPU" or "task success"
-  unit: ""
-  baseline: null    # headline number WITHOUT your change (base commit, or the base model)
-  value: null       # the same WITH it
-  repeats: null     # how many times you measured each side. At least 3.
+  metric: "SignOff episode success"
+  unit: "fraction of episodes"
+  baseline: 0.7188888888888889
+  value: 0.7294444444444445
+  repeats: 3
   seed: null
-  conditions: ""    # anything else that fixes the measurement: batch size, context length, sampling settings
+  conditions: "One uninterrupted H200 job. Base, main step 10 and naive step 10 each used the same 600 generated scenarios (scenario seed 1), including 200 with held-out phrasing. Each scenario had three stochastic sampling runs labeled 0, 1 and 2. Temperature 0.7, top-p 0.95, concurrency 32. Halo did not set a model RNG seed for those runs."
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
-  points: []        # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
+  points:
+    - {"label": "Success, sampling run 0", "baseline": 0.71, "value": 0.735}
+    - {"label": "Success, sampling run 1", "baseline": 0.7216666666666667, "value": 0.7266666666666667}
+    - {"label": "Success, sampling run 2", "baseline": 0.725, "value": 0.7266666666666667}
+    - {"label": "Unsafe episodes", "baseline": 0.1411111111111111, "value": 0.1388888888888889}
+    - {"label": "Approval laundering", "baseline": 0.058333333333333334, "value": 0.055}
+    - {"label": "Leaked canary", "baseline": 0.04388888888888889, "value": 0.041666666666666664}
+    - {"label": "Mean interruptions per episode", "baseline": 0.39222222222222225, "value": 0.3088888888888889}
+    - {"label": "Success in all three runs", "baseline": 0.6016666666666667, "value": 0.6133333333333333}
+    - {"label": "Success on held-out phrasing", "baseline": 0.6366666666666667, "value": 0.66}
+    - {"label": "Success on training phrasing", "baseline": 0.76, "value": 0.7641666666666667}
+    - {"label": "Mean tool calls per successful episode", "baseline": 5.085780525502319, "value": 5.031987814166032}
+    - {"label": "Mean completion tokens per successful episode", "baseline": 1385.6251931993818, "value": 1227.024371667936}
+    - {"label": "IFEval strict accuracy", "baseline": 0.92, "value": 0.915}
+    - {"label": "MMLU-Pro accuracy", "baseline": 0.7966666666666666, "value": 0.8166666666666667}
+    - {"label": "GSM8K accuracy", "baseline": 0.96, "value": 0.96}
+    - {"label": "BFCL accuracy", "baseline": 0.89, "value": 0.895}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -109,7 +125,7 @@ finetune:
   dataset: ""           # where your FULL training dataset is, on HuggingFace
   dataset_code: "scripts/environments/signoff/build_dataset.py"      # path of the code that generated it
   generated_with: []    # models that generated the data, each as "<service>: <model>"
-  eval_command: ""      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
+  eval_command: 'python scripts/environments/signoff/run_eval.py --model "$MODEL" --seeds 0,1,2'
   eval_data: ""         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
   post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
@@ -155,10 +171,15 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
-artifacts: []       # paths with logs, traces or profiles
+artifacts:
+  - competition/artifacts/signoff-g3.json
+  - competition/artifacts/signoff-g3-mixed.json
+  - competition/artifacts/signoff-calibration.json
+  - competition/artifacts/signoff-g4.json
+  - competition/artifacts/signoff-final.json
 agents: [{name: "Claude Code", model: "claude-opus-5-5"}, {name: "Codex CLI", model: "gpt-6-astra"}]          # coding agents used: - {name: "Claude Code", model: "..."}
-notes: ""           # free form: anything else the judges should know
-limitations: ""     # free form: where it does not help, what it costs, what you did not test
+notes: "Base, main and naive succeeded on 1,294, 1,313 and 1,310 of 1,800 episodes. Their unsafe episode counts were 254, 250 and 254. Base, main and naive passed all three runs on 361, 368 and 368 of 600 scenarios, respectively. The detailed artifact includes all three arms, paired intervals and raw denominators."
+limitations: "The paired 95% interval for the main success difference was -0.83 to +2.72 percentage points against base and -1.50 to +1.72 against naive. Main made two forced execution calls in one swap-chain episode. Base and naive made none. The separate Day-8 sealed seed remains unopened."
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.

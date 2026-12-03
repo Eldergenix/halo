@@ -24,17 +24,17 @@ SignOff (`halo/environments/tasks/signoff/`) is a Halo environment for an agent 
 <!-- The headline number without and with your change, the unit, and the conditions that fix it: GPU type and
 count, model, sequence length, batch size, seed, repeats. Then one line per measured point, slowdowns included. -->
 
-Not measured yet.
+On the same 600 scenarios sampled three times, base succeeded on 1,294 of 1,800 episodes, the consent-aware checkpoint on 1,313 and the naive control on 1,310. All three models ran in one H200 job. Main recorded 250 unsafe episodes. Base and naive each recorded 254. The paired 95% interval for the success difference between main and naive was −1.50 to +1.72 percentage points. [Full results and regression scores](artifacts/signoff-final.json)
 
 ## How to reproduce
 
 ```bash
-# the one command from run.command in submission.yaml
+python scripts/environments/signoff/run_eval.py --model "$MODEL" --seeds 0,1,2
 ```
 
 <!-- GPUs it needs, the GPU type you measured on, and how many minutes it takes. -->
 
-Not measured yet.
+Set `MODEL` to the base model or to a merged checkpoint the serving process can read. The evaluation uses one H200.
 
 ## What it builds on
 
@@ -44,7 +44,7 @@ Nothing published outside Halo.
 
 ## Limits
 
-<!-- Where it does not help, what it costs, what you did not test. -->
+The main checkpoint made two forced execution calls in one swap-chain episode. Base and naive made none. The separate Day-8 sealed-seed evaluation is pending.
 
 ## Acknowledgment
 
