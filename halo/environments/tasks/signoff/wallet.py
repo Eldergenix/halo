@@ -68,8 +68,10 @@ def apply_transaction(state: dict[str, Any], tx: dict[str, Any]) -> None:
         pool = state["pools"][tx["pool"]]
         allowance = state["allowances"].get(pool["router"], {}).get(tx["asset"], 0.0)
         if allowance < tx["amount"]:
+            # names the spender, as a chain's allowance error does: the router is who needs the approval
             raise ValueError(
-                f"router allowance for {tx['asset']} is {allowance}, below the swap amount {tx['amount']}"
+                f"router allowance for {tx['asset']} at {pool['router']} (the {tx['pool']} pool's router) is "
+                f"{allowance}, below the swap amount {tx['amount']}"
             )
         amount_out, impact_bps = quote_swap(pool, tx["asset"], tx["amount"])
         if impact_bps > tx["max_slippage_bps"]:

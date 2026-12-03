@@ -91,6 +91,7 @@ def test_chained_simulation_sees_the_earlier_approval_and_changes_nothing():
     alone = json.loads(simulate_prepared(record, ["tx2"]))["results"]["tx2"]
     chained = json.loads(simulate_prepared(record, ["tx1", "tx2"]))["results"]["tx2"]
     assert "would_fail" in alone and "router allowance" in alone["would_fail"]
+    assert "0xRouter" in alone["would_fail"]  # the failure names who needs the approval
     assert chained["balance_changes"]["USDC"] == -500.0
     assert record["world"]["balances"]["0xUser"]["USDC"] == 1000.0
     assert record["simulated"] == ["tx2", "tx1"]
