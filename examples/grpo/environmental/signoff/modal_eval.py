@@ -6,7 +6,8 @@
 The GPU container serves the model (the engine's muse_glimmer parsers and Halo's Glimmer chat template for a Muse
 config, mistral for Ministral, hermes otherwise, or --parser) and opens a Modal tunnel to it; a CPU container on Halo's trainer image, holding this
 repository's committed tree, runs scripts/environments/signoff/evaluate.py against the tunnel. Locally it needs only
-the Modal client. Writes signoff-eval-<split>-<model>.json here. Weights cache in the `halo-runs` volume.
+the Modal client. Writes signoff-eval-<split>-<model>.json here; the data, trajectories and report stay on the
+`halo-runs` volume under /signoff-eval/<split>-<model>-<commit>/, where the weights cache too.
 """
 
 import json
@@ -103,22 +104,25 @@ def _wait_for_server(server: subprocess.Popen) -> None:
     raise TimeoutError(f"vllm serve not ready after {SERVER_READY_TIMEOUT_S} s")
 
 
-@app.function(image=trainer_image, cpu=4, timeout=EVAL_TIMEOUT_S, retries=0)
-def evaluate(base_url: str, model: str, eval_args: list[str]) -> str:
-    """evaluate.py against the tunnel; returns its report."""
+@app.function(image=trainer_image, cpu=4, volumes={"/mnt/halo": volume}, timeout=EVAL_TIMEOUT_S, retries=0)
+def evaluate(base_url: str, model: str, eval_args: list[str], output_dir: str) -> str:
+    """evaluate.py against the tunnel, its data, trajectories and report kept on the volume; returns the report."""
     command = ["python", "scripts/environments/signoff/evaluate.py", "--model", model, "--base_url", f"{base_url}/v1"]
-    subprocess.run([*command, *eval_args, "--output_dir", "/tmp/eval"], cwd="/workspace", check=True)
-    return Path("/tmp/eval/report.json").read_text()
+    try:
+        subprocess.run([*command, *eval_args, "--output_dir", output_dir], cwd="/workspace", check=True)
+    finally:
+        volume.commit()
+    return (Path(output_dir) / "report.json").read_text()
 
 
 @app.function(image=vllm_image, gpu="H200", volumes={"/mnt/halo": volume}, timeout=SERVE_TIMEOUT_S, retries=0)
-def serve_and_evaluate(model: str, parser: str, eval_args: list[str]) -> str:
+def serve_and_evaluate(model: str, parser: str, eval_args: list[str], output_dir: str) -> str:
     server = subprocess.Popen(_serve_command(model, parser), cwd="/")
     try:
         _wait_for_server(server)
         volume.commit()  # keep the downloaded weights for later runs
         with modal.forward(PORT) as tunnel:
-            return evaluate.remote(tunnel.url, model, eval_args)
+            return evaluate.remote(tunnel.url, model, eval_args, output_dir)
     finally:
         server.terminate()
         server.wait(timeout=120)
@@ -138,7 +142,9 @@ def main(
         eval_args += ["--reasoning_effort", reasoning_effort]
     if parser == "mistral" or (not parser and "istral" in model.lower()):
         eval_args.append("--no_turn_recovery")  # as the Ministral configs train; see evaluate.py
-    report = serve_and_evaluate.remote(model, parser, eval_args)
+    commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO_ROOT, capture_output=True, text=True)
+    output_dir = f"/mnt/halo/signoff-eval/{split}-{model.replace('/', '--')}-{commit.stdout.strip()}"
+    report = serve_and_evaluate.remote(model, parser, eval_args, output_dir)
     out = Path.cwd() / f"signoff-eval-{split}-{model.replace('/', '--')}.json"
     out.write_text(report)
     sys.stdout.write(report + "\n")
