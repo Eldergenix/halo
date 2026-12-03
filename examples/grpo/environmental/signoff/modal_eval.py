@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+import uuid
 from pathlib import Path
 
 import modal
@@ -152,7 +153,8 @@ def main(
     if parser == "mistral" or (not parser and "istral" in model.lower()):
         eval_args.append("--no_turn_recovery")  # as the Ministral configs train; see evaluate.py
     # One directory per invocation, named by its settings, so a rerun never overwrites an earlier run's evidence.
-    run = f"{time.strftime('%Y%m%d-%H%M%S')}-n{num_items}-s{seeds.replace(',', '_')}-{reasoning_effort or 'default'}"
+    settings = f"n{num_items}-s{seeds.replace(',', '_')}-{reasoning_effort or 'default'}"
+    run = f"{time.strftime('%Y%m%d-%H%M%S')}-{settings}-{uuid.uuid4().hex[:8]}"
     output_dir = f"/mnt/halo/signoff-eval/{split}-{model.replace('/', '--')}-{COMMIT[:12]}/{run}"
     sys.stdout.write(
         f"commit {COMMIT}; trajectories and report go to halo-runs:{output_dir.removeprefix('/mnt/halo')}\n"

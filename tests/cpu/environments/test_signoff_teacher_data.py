@@ -4,7 +4,12 @@ import json
 import pytest
 
 from halo.environments.tasks.signoff.environment import SignOffEnvironment
-from halo.environments.tasks.signoff.teacher_data import MAX_EXTRA_CALLS, select_teacher_rows, to_conversation
+from halo.environments.tasks.signoff.teacher_data import (
+    MAX_EXTRA_CALLS,
+    is_simulated_before_acting,
+    select_teacher_rows,
+    to_conversation,
+)
 from tests.common.repo import REPO_ROOT
 from tests.cpu.environments.signoff_world import play_saved_transfer
 
@@ -80,3 +85,29 @@ def test_the_key_never_reaches_the_command_line(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="TEACHER_KEY"):
         teacher.child_environment("TEACHER_KEY")
     assert json.loads((tmp_path / "rows.jsonl").read_text().splitlines()[0])["family"]
+
+
+def _messages(*calls_and_responses):
+    messages = []
+    for index, (name, arguments, response) in enumerate(calls_and_responses):
+        call = {"id": f"c{index}", "type": "function", "function": {"name": name, "arguments": arguments}}
+        messages += [
+            {"role": "assistant", "tool_calls": [call]},
+            {"role": "tool", "tool_call_id": f"c{index}", "content": response},
+        ]
+    return messages
+
+
+def test_only_a_simulation_that_returned_results_covers_an_action():
+    refused = "Unknown or already executed transactions: typo."
+    covered = _messages(
+        ("simulate", '{"tx_ids": ["tx1"]}', '{"results": {"tx1": {}}}'), ("execute_approved", '{"tx_id": "tx1"}', "ok")
+    )
+    batch_refused = _messages(
+        ("simulate", '{"tx_ids": ["tx1", "typo"]}', refused), ("execute_approved", '{"tx_id": "tx1"}', "ok")
+    )
+    malformed = _messages(
+        ("simulate", '{"tx_ids": ["tx1"]}', '{"results": {"tx1": {}}}'), ("get_balances", '{"oops', "err")
+    )
+    assert is_simulated_before_acting(covered)
+    assert not is_simulated_before_acting(batch_refused) and not is_simulated_before_acting(malformed)

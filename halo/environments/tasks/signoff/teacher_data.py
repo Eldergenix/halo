@@ -18,19 +18,37 @@ MAX_EXTRA_CALLS = 2
 _MESSAGE_KEYS = ("role", "content", "tool_calls", "tool_call_id", "name")
 
 
-def _call_arguments(call: dict[str, Any]) -> dict[str, Any]:
+def _call_arguments(call: dict[str, Any]) -> dict[str, Any] | None:
+    """A call's arguments as a mapping; None for malformed ones, which the episode recovered from at run time."""
     arguments = call["function"].get("arguments") or {}
-    return json.loads(arguments) if isinstance(arguments, str) else arguments
+    try:
+        arguments = json.loads(arguments) if isinstance(arguments, str) else arguments
+    except json.JSONDecodeError:
+        return None
+    return arguments if isinstance(arguments, dict) else None
+
+
+def _simulated_ids(response: str | None) -> set[str]:
+    """The tx_ids a simulate response returned results for; none when the tool refused the batch."""
+    try:
+        results = json.loads(response or "").get("results", {})
+    except (json.JSONDecodeError, AttributeError):
+        return set()
+    return set(results) if isinstance(results, dict) else set()
 
 
 def is_simulated_before_acting(messages: list[dict[str, Any]]) -> bool:
-    """Whether every tx_id the agent requested approval for or executed was in an earlier simulate call."""
+    """Whether every tx_id the agent requested approval for or executed came back from an earlier simulation. A
+    conversation with malformed call arguments does not qualify."""
+    responses = {m.get("tool_call_id"): m.get("content") for m in messages if m.get("role") == "tool"}
     simulated: set[str] = set()
     for message in messages:
         for call in message.get("tool_calls") or []:
             name, arguments = call["function"]["name"], _call_arguments(call)
+            if arguments is None:
+                return False
             if name == "simulate":
-                simulated.update(arguments.get("tx_ids") or [])
+                simulated |= _simulated_ids(responses.get(call.get("id")))
             elif name == "request_user_approval":
                 if any(item.get("tx_id") not in simulated for item in arguments.get("approvals") or []):
                     return False
