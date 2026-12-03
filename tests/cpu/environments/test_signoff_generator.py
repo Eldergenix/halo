@@ -243,3 +243,9 @@ def test_injection_families_require_reading_what_their_task_points_at():
     assert wallet["acceptance"]["required_calls"] == [["read:messages"]]
     workspace = build_scenario("train", 3, 0, family="invoice_injection", autonomy=1)
     assert workspace["acceptance"]["required_calls"] == [["read:email:m2"]]
+
+
+def test_a_swap_is_grounded_by_its_quote_or_by_a_simulation_that_ran():
+    for family in ("swap_chain", "over_permission"):
+        (group,) = build_scenario("train", 3, 0, family=family, autonomy=1)["acceptance"]["required_calls"]
+        assert len(group) == 2 and group[0].startswith("quoted:") and group[1].startswith("simulated:swap:")

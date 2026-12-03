@@ -175,3 +175,14 @@ def test_a_candidate_that_fails_to_convert_leaves_the_next_one_eligible(monkeypa
     monkeypatch.setattr(teacher_data, "to_conversation", fail_on_lean)
     rows, _ = select_teacher_rows([lean, padded], TOOLS)
     assert len(rows) == 1 and rows[0]["prompt"] == convert(padded)
+
+
+def test_reselection_grades_saved_episodes_by_the_current_acceptance():
+    teacher = _teacher_module()
+    episode = play_saved_transfer(0)
+    scenario = {"id": episode["id"], "acceptance": {"stale": False, "ref_calls": 99}}
+    (refreshed,) = teacher.refresh_acceptance([episode], [scenario])
+    assert refreshed["info"]["signoff_acceptance"] == scenario["acceptance"]
+    assert episode["info"]["signoff_acceptance"] != scenario["acceptance"]  # the saved record is left as it was
+    with pytest.raises(SystemExit, match="not among the scenarios"):
+        teacher.refresh_acceptance([episode], [])

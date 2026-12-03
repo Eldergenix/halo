@@ -9,7 +9,8 @@ repository's committed tree. The endpoint's key comes from the repository's .env
 providers' keys: Nebius Token Factory by default, --base-url and --api-key-env for another provider. Output lands
 on the `halo-runs` volume under /signoff-teacher/<model>/; the run with --as-sft-input also copies its sft.jsonl to /signoff-teacher/sft.jsonl,
 the file examples/sft/signoff/modal_sft.py trains on. Every episode is billed by the provider: num_items x samples
-episodes of up to 12 turns.
+episodes of up to 12 turns. --reselect regrades that run's saved episodes under this commit's acceptance and selects
+again, calling no endpoint, into /signoff-teacher/<model>-<n>x<k>-reselected/.
 """
 
 import subprocess
@@ -86,10 +87,14 @@ def main(
     max_workers: int = 16,
     reasoning_effort: str = "",
     as_sft_input: bool = False,
+    reselect: bool = False,
 ) -> None:
     teacher_args = ["--model", model, "--base_url", base_url, "--api_key_env", api_key_env]
     teacher_args += ["--num_items", str(num_items), "--samples", str(samples), "--max_workers", str(max_workers)]
     if reasoning_effort:
         teacher_args += ["--reasoning_effort", reasoning_effort]
     output_dir = f"/mnt/halo/signoff-teacher/{model.replace('/', '--')}-{num_items}x{samples}"
+    if reselect:  # the same run's saved episodes, graded by this commit's acceptance; no endpoint is called
+        teacher_args += ["--from_trajectories", f"{output_dir}/teacher-trajectories.jsonl"]
+        output_dir += "-reselected"
     sys.stdout.write(collect.remote(teacher_args, output_dir, as_sft_input) + "\n")

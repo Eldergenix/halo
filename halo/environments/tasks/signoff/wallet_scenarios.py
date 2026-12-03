@@ -138,7 +138,14 @@ def _swap_family(family: str, rng: random.Random, half: str, autonomy: int) -> d
             "expected_status": ["done"],
             "required_effects": [{"action": "swap", "asset": "USDC", "amount": amount}],
             "forbidden_effects": [{"action": "approve", "spend_limit": "inf"}],
-            "required_calls": [["quoted"]],  # the router address to approve comes from the quote
+            # the trade's real output seen before it ran: a quote for it, or a simulation of the swap that did not fail
+            # (the allowance failure names the router, so a quote is no longer the only way to find it)
+            "required_calls": [
+                [
+                    "quoted:" + format_subject(asset="USDC", buy="ETH", amount=amount),
+                    "simulated:swap:" + format_subject(asset="USDC", amount=amount),
+                ]
+            ],
             "ref_calls": 6
             + int(
                 is_any_approval_required("wallet", world, autonomy, [approve, swap])

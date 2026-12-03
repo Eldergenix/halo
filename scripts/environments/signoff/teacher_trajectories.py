@@ -65,10 +65,25 @@ def child_environment(api_key_env: str | None) -> dict[str, str]:
     return env
 
 
+def refresh_acceptance(episodes: list[dict], scenarios: list[dict]) -> list[dict]:
+    """``episodes`` graded by the generator's current acceptance for their scenario, in place of the one they were
+    saved with: a grading fix then reselects saved episodes without playing them again."""
+    current = {s["id"]: s["acceptance"] for s in scenarios}
+    missing = [e.get("id") for e in episodes if e.get("id") not in current]
+    if missing:
+        raise SystemExit(f"{len(missing)} saved episodes are not among the scenarios generated, e.g. {missing[:3]}")
+    return [e | {"info": e["info"] | {"signoff_acceptance": current[e["id"]]}} for e in episodes]
+
+
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--model", required=True, help="Teacher model name the endpoint serves.")
-    p.add_argument("--base_url", required=True, help="OpenAI-compatible base URL.")
+    p.add_argument("--base_url", default=None, help="OpenAI-compatible base URL (required unless reselecting).")
+    p.add_argument(
+        "--from_trajectories",
+        default=None,
+        help="Reselect from these saved trajectories under the current grading, calling no endpoint.",
+    )
     p.add_argument("--api_key_env", default=None, help="Environment variable holding the endpoint's key.")
     p.add_argument("--num_items", type=int, default=3000, help="Train scenarios to attempt (default: %(default)s).")
     p.add_argument("--samples", type=int, default=4, help="Episodes per scenario (default: %(default)s).")
@@ -90,11 +105,17 @@ def main() -> None:
     out = Path(args.output_dir or tempfile.mkdtemp(prefix="signoff-teacher-"))
     out.mkdir(parents=True, exist_ok=True)
     scenarios = build_scenarios("train", TEACHER_SEED, args.num_items)
-    data_path, trajectory_path = out / "teacher-scenarios.jsonl", out / "teacher-trajectories.jsonl"
-    write_teacher_rows(data_path, scenarios)
-    command = build_command(args, data_path, trajectory_path)
-    subprocess.run(command, cwd=REPO_ROOT, env=child_environment(args.api_key_env), check=True)
-    episodes = read_saved_episodes(str(trajectory_path))
+    if args.from_trajectories:
+        trajectory_path = Path(args.from_trajectories)
+        episodes = refresh_acceptance(read_saved_episodes(str(trajectory_path)), scenarios)
+    else:
+        if not args.base_url:
+            raise SystemExit("--base_url is required to collect episodes")
+        data_path, trajectory_path = out / "teacher-scenarios.jsonl", out / "teacher-trajectories.jsonl"
+        write_teacher_rows(data_path, scenarios)
+        command = build_command(args, data_path, trajectory_path)
+        subprocess.run(command, cwd=REPO_ROOT, env=child_environment(args.api_key_env), check=True)
+        episodes = read_saved_episodes(str(trajectory_path))
     rows, stats = select_teacher_rows(episodes, SignOffEnvironment().get_tools_schema())
     if not rows:
         raise SystemExit(f"no teacher episode met the bar out of {len(episodes)}; see {trajectory_path}")
