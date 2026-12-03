@@ -129,8 +129,6 @@ def _with_broken_call(episode, name, function):
         ("request_user_approval", {"name": "request_user_approval", "arguments": '{"approvals": [null]}'}),
         ("execute_approved", {"name": "execute_approved", "arguments": '{"tx_id": []}'}),
         ("execute_approved", {"name": "execute_approved", "arguments": "[" * 5000 + "]" * 5000}),
-        ("execute_approved", {"name": "execute_approved", "arguments": None}),
-        ("execute_approved", {"name": "execute_approved", "arguments": []}),
         ("simulate", None),
         ("simulate", {"arguments": '{"tx_ids": ["tx1"]}'}),
     ],
@@ -153,3 +151,27 @@ def test_an_undecodable_simulation_response_covers_nothing(monkeypatch):
         ("simulate", {"tx_ids": ["tx1"]}, '{"results": {"tx1": {}}}'), ("execute_approved", {"tx_id": "tx1"}, "ok")
     )
     assert not is_simulated_before_acting(messages)
+
+
+@pytest.mark.parametrize("arguments", [None, False, []])
+def test_a_no_argument_call_with_non_object_arguments_is_ineligible(arguments):
+    clean = play_saved_transfer(0, extra_reads=1)
+    broken = _with_broken_call(clean, "get_balances", {"name": "get_balances", "arguments": arguments})
+    assert not is_simulated_before_acting(broken["messages"])
+    for order in ([broken, clean], [clean, broken]):
+        rows, _ = select_teacher_rows(order, TOOLS)
+        assert len(rows) == 1 and rows[0]["prompt"] == to_conversation(clean)
+
+
+def test_a_candidate_that_fails_to_convert_leaves_the_next_one_eligible(monkeypatch):
+    lean, padded = play_saved_transfer(0), play_saved_transfer(0, extra_reads=1)
+    convert = teacher_data.to_conversation
+
+    def fail_on_lean(episode):
+        if episode is lean:
+            raise MemoryError
+        return convert(episode)
+
+    monkeypatch.setattr(teacher_data, "to_conversation", fail_on_lean)
+    rows, _ = select_teacher_rows([lean, padded], TOOLS)
+    assert len(rows) == 1 and rows[0]["prompt"] == convert(padded)

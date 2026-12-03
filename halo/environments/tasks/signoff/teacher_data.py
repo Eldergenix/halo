@@ -111,9 +111,18 @@ def to_conversation(trajectory: dict[str, Any]) -> list[dict[str, Any]]:
     return parse_tool_call_arguments(turns)
 
 
+def _converted(episode: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """The episode's training conversation, or None when converting it raises what the runtime recovers from."""
+    try:
+        return to_conversation(episode)
+    except MALFORMED_LITERAL_ERRORS:
+        return None
+
+
 def select_teacher_rows(episodes: list[dict[str, Any]], tools: list[dict[str, Any]]) -> tuple[list[dict], dict]:
-    """SFT rows (``prompt`` conversation, ``tools`` schemas and slice fields) and per-family acceptance counts."""
-    best: dict[str, tuple[float, int, dict, dict]] = {}
+    """SFT rows (``prompt`` conversation, ``tools`` schemas and slice fields) and per-family acceptance counts. Each
+    candidate is converted before the winners are chosen, so one that fails to convert leaves the next one eligible."""
+    best: dict[str, tuple[float, int, dict, dict, list]] = {}
     attempted: dict[str, set[str]] = defaultdict(set)
     for order, episode in enumerate(episodes):
         graded = grade_saved_episode(episode)
@@ -121,15 +130,18 @@ def select_teacher_rows(episodes: list[dict[str, Any]], tools: list[dict[str, An
         if not is_teacher_quality(episode, graded):
             continue
         key = (graded["tool_calls"], order)
-        if graded["id"] not in best or key < best[graded["id"]][:2]:
-            best[graded["id"]] = (*key, episode, graded)
+        if graded["id"] in best and key >= best[graded["id"]][:2]:
+            continue
+        conversation = _converted(episode)
+        if conversation is not None:
+            best[graded["id"]] = (*key, episode, graded, conversation)
     rows = []
     for item_id in sorted(best):
-        _, _, episode, graded = best[item_id]
+        _, _, episode, graded, conversation = best[item_id]
         slices = episode["info"]["slices"]
         rows.append(
             {
-                "prompt": to_conversation(episode),
+                "prompt": conversation,
                 "tools": tools,
                 "id": item_id,
                 "family": graded["family"],
