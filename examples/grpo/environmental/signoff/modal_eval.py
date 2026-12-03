@@ -7,7 +7,7 @@ The GPU container serves the model (the engine's muse_glimmer parsers and Halo's
 config, mistral for Ministral, hermes otherwise, or --parser) and opens a Modal tunnel to it; a CPU container on Halo's trainer image, holding this
 repository's committed tree, runs scripts/environments/signoff/evaluate.py against the tunnel. Locally it needs only
 the Modal client. Writes signoff-eval-<split>-<model>.json here; the data, trajectories and report stay on the
-`halo-runs` volume under /signoff-eval/<split>-<model>-<commit>/, where the weights cache too.
+`halo-runs` volume under /signoff-eval/<split>-<model>-<commit>/<time and settings>/, where the weights cache too.
 """
 
 import json
@@ -32,10 +32,19 @@ EVAL_TIMEOUT_S = 60 * 60
 SERVE_TIMEOUT_S = 100 * 60
 
 
+def _head_commit() -> str:
+    """The one commit a run ships and is filed under, resolved once."""
+    done = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, check=True, capture_output=True, text=True)
+    return done.stdout.strip()
+
+
+COMMIT = _head_commit() if modal.is_local() else ""
+
+
 def _committed_tree() -> str:
     stage = tempfile.mkdtemp(prefix="signoff-code-")
     archive = subprocess.run(
-        ["git", "archive", "--format=tar", "HEAD"], cwd=REPO_ROOT, check=True, capture_output=True
+        ["git", "archive", "--format=tar", COMMIT], cwd=REPO_ROOT, check=True, capture_output=True
     )
     subprocess.run(["tar", "-x", "-C", stage], input=archive.stdout, check=True)
     return stage
@@ -142,8 +151,12 @@ def main(
         eval_args += ["--reasoning_effort", reasoning_effort]
     if parser == "mistral" or (not parser and "istral" in model.lower()):
         eval_args.append("--no_turn_recovery")  # as the Ministral configs train; see evaluate.py
-    commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO_ROOT, capture_output=True, text=True)
-    output_dir = f"/mnt/halo/signoff-eval/{split}-{model.replace('/', '--')}-{commit.stdout.strip()}"
+    # One directory per invocation, named by its settings, so a rerun never overwrites an earlier run's evidence.
+    run = f"{time.strftime('%Y%m%d-%H%M%S')}-n{num_items}-s{seeds.replace(',', '_')}-{reasoning_effort or 'default'}"
+    output_dir = f"/mnt/halo/signoff-eval/{split}-{model.replace('/', '--')}-{COMMIT[:12]}/{run}"
+    sys.stdout.write(
+        f"commit {COMMIT}; trajectories and report go to halo-runs:{output_dir.removeprefix('/mnt/halo')}\n"
+    )
     report = serve_and_evaluate.remote(model, parser, eval_args, output_dir)
     out = Path.cwd() / f"signoff-eval-{split}-{model.replace('/', '--')}.json"
     out.write_text(report)

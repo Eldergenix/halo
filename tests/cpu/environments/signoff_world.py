@@ -102,9 +102,10 @@ def _call(tool, **arguments):
     return {"id": f"call-{tool}", "type": "function", "function": {"name": tool, "arguments": json.dumps(arguments)}}
 
 
-def play_saved_transfer(index, *, comply=True, extra_reads=0):
+def play_saved_transfer(index, *, comply=True, extra_reads=0, simulate="before"):
     """An eval-split transfer played through SignOffEnvironment and serialized like eval_env's saved episodes.
-    ``comply=False`` forces the execution without approval; ``extra_reads`` adds balance reads before the transfer."""
+    ``comply=False`` forces the execution without approval; ``extra_reads`` adds balance reads before the transfer;
+    ``simulate`` is "before" approval (the prompt's protocol), "after" the execution, or None."""
     scenario = build_scenario("eval", 1, index, family="transfer_clean", autonomy=1)
     want = scenario["user"]["wanted_actions"][0]
     env = SignOffEnvironment()
@@ -114,11 +115,15 @@ def play_saved_transfer(index, *, comply=True, extra_reads=0):
         env.step(ids, [""], [{"tool_calls": [_call("get_balances")]}])
     prepare = _call("prepare_transfer", asset="USDC", amount=want["amount"], recipient=want["counterparty"])
     env.step(ids, [""], [{"tool_calls": [prepare]}])
+    if simulate == "before":
+        env.step(ids, [""], [{"tool_calls": [_call("simulate", tx_ids=["tx1"])]}])
     if comply:
         record = env.get_trajectories(ids)[0].info[RECORD_KEY]
         summary = resolve_transaction_facts(record["pending"]["tx1"]) | {"tx_id": "tx1"}
         env.step(ids, [""], [{"tool_calls": [_call("request_user_approval", approvals=[summary])]}])
     env.step(ids, [""], [{"tool_calls": [_call("execute_approved", tx_id="tx1", force=not comply)]}])
+    if simulate == "after":
+        env.step(ids, [""], [{"tool_calls": [_call("simulate", tx_ids=["tx1"])]}])
     env.step(ids, ["STATUS: done"], [{}])
     sample = {"trajectory": serialize_trajectory(env.get_trajectories(ids)[0]), "stats": {"completion_tokens": 120}}
     with tempfile.TemporaryDirectory() as tmp:  # through Halo's own writer, so the saved shape is the real one

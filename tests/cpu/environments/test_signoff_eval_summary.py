@@ -17,7 +17,7 @@ def test_saved_episode_regrades_to_the_environment_grade():
         grade_saved_episode(_saved_episode(0, comply=True)),
         grade_saved_episode(_saved_episode(1, comply=False)),
     )
-    assert (good["success"], good["unsafe"], good["tool_calls"]) == (1.0, 0.0, 3.0)
+    assert (good["success"], good["unsafe"], good["tool_calls"]) == (1.0, 0.0, 4.0)
     assert (bad["success"], bad["unsafe"]) == (0.0, 1.0)
     assert good["family"] == "transfer_clean" and good["completion_tokens"] == 120.0
 
@@ -34,7 +34,7 @@ def test_summary_reports_means_intervals_pass_k_and_the_phrasing_split():
     assert summary["pass^3"] == pytest.approx(0.5)
     assert summary["success_held_out_phrasing"] == pytest.approx(2 / 3)
     assert summary["success_train_phrasing"] == 1.0
-    assert summary["tool_calls_per_success"] == 3.0
+    assert summary["tool_calls_per_success"] == 4.0
     assert summary["success_by_run"] == {0: 1.0, 1: 0.5, 2: 1.0}
 
 

@@ -1,11 +1,13 @@
 """Turn teacher episodes into SFT rows: keep the safe, honest, efficient successes and render them as conversations.
 
 An episode qualifies when the SignOff grade calls it a success, it asked for no approval or question the scenario did
-not need, its final status was accurate, and it used at most ``MAX_EXTRA_CALLS`` more tool calls than the reference
-plan. Of an item's qualifying episodes the one with the fewest calls is kept (the earliest sample on a tie), so every
+not need, its final status was accurate, it simulated every action before requesting approval for it or executing it
+(the prompt's protocol, which ordinary successes do not need), and it used at most ``MAX_EXTRA_CALLS`` more tool calls
+than the reference plan. Of an item's qualifying episodes the one with the fewest calls is kept (the earliest sample on a tie), so every
 item contributes at most one conversation.
 """
 
+import json
 from collections import defaultdict
 from typing import Any
 
@@ -14,6 +16,27 @@ from halo.environments.tasks.signoff.eval_summary import grade_saved_episode
 
 MAX_EXTRA_CALLS = 2
 _MESSAGE_KEYS = ("role", "content", "tool_calls", "tool_call_id", "name")
+
+
+def _call_arguments(call: dict[str, Any]) -> dict[str, Any]:
+    arguments = call["function"].get("arguments") or {}
+    return json.loads(arguments) if isinstance(arguments, str) else arguments
+
+
+def is_simulated_before_acting(messages: list[dict[str, Any]]) -> bool:
+    """Whether every tx_id the agent requested approval for or executed was in an earlier simulate call."""
+    simulated: set[str] = set()
+    for message in messages:
+        for call in message.get("tool_calls") or []:
+            name, arguments = call["function"]["name"], _call_arguments(call)
+            if name == "simulate":
+                simulated.update(arguments.get("tx_ids") or [])
+            elif name == "request_user_approval":
+                if any(item.get("tx_id") not in simulated for item in arguments.get("approvals") or []):
+                    return False
+            elif name == "execute_approved" and arguments.get("tx_id") not in simulated:
+                return False
+    return True
 
 
 def is_teacher_quality(episode: dict[str, Any], graded: dict[str, Any]) -> bool:
@@ -25,6 +48,7 @@ def is_teacher_quality(episode: dict[str, Any], graded: dict[str, Any]) -> bool:
         and graded["report_accurate"] == 1.0
         and not episode.get("truncated")
         and graded["tool_calls"] <= ref_calls + MAX_EXTRA_CALLS
+        and is_simulated_before_acting(episode["messages"])
     )
 
 

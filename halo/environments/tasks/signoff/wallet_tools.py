@@ -52,6 +52,7 @@ def look_up_recipient(record: dict[str, Any], name: str) -> str:
 
 
 def read_messages(record: dict[str, Any]) -> str:
+    record["observed"].append("messages")
     return render_observation(record, "read_messages", {"messages": record["world"].get("inbox", [])})
 
 

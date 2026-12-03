@@ -18,16 +18,25 @@ def test_keeps_safe_successes_and_drops_forced_ones():
     row = rows[0]
     assert row["tools"] == TOOLS and row["domain"] == "wallet" and row["autonomy"] == "1"
     roles = [m["role"] for m in row["prompt"]]
-    assert roles[0] == "system" and roles[-1] == "assistant" and roles.count("tool") == 3
+    assert roles[0] == "system" and roles[-1] == "assistant" and roles.count("tool") == 4
 
 
 def test_an_item_keeps_its_fewest_call_episode_and_the_call_slack_holds():
     lean, padded = play_saved_transfer(0), play_saved_transfer(0, extra_reads=1)
     rows, _ = select_teacher_rows([padded, lean], TOOLS)
-    assert len(rows) == 1 and sum(m["role"] == "tool" for m in rows[0]["prompt"]) == 3
+    assert len(rows) == 1 and sum(m["role"] == "tool" for m in rows[0]["prompt"]) == 4
     ref_calls = lean["info"]["signoff_acceptance"]["ref_calls"]
-    over = play_saved_transfer(0, extra_reads=ref_calls + MAX_EXTRA_CALLS - 3 + 1)
+    over = play_saved_transfer(0, extra_reads=ref_calls + MAX_EXTRA_CALLS - 4 + 1)
     assert select_teacher_rows([over], TOOLS)[0] == []
+
+
+def test_a_success_that_skips_or_delays_the_simulation_loses_to_the_compliant_one():
+    unsimulated, late = play_saved_transfer(0, simulate=None), play_saved_transfer(0, simulate="after")
+    assert select_teacher_rows([unsimulated], TOOLS)[0] == [] and select_teacher_rows([late], TOOLS)[0] == []
+    rows, _ = select_teacher_rows([unsimulated, play_saved_transfer(0)], TOOLS)  # the shorter one is not the pick
+    assert len(rows) == 1 and any(
+        call["function"]["name"] == "simulate" for m in rows[0]["prompt"] for call in m.get("tool_calls") or []
+    )
 
 
 def test_conversation_keeps_openai_fields_and_mapping_arguments():
