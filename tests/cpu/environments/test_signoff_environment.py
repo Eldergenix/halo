@@ -171,3 +171,39 @@ def test_eval_env_kwargs_carry_the_level_and_turn_recovery():
     assert env_kwargs_args(None) == []
     assert env_kwargs_args("low") == ["--env_kwargs", '{"reasoning_effort": "low"}']
     assert env_kwargs_args(None, turn_recovery=False) == ["--env_kwargs", '{"max_length_cutoff_recoveries": 0}']
+
+
+def _swap_without_quote(simulate_pair):
+    """A swap_chain episode that finds the router in the swap's allowance failure, never quotes, and executes; with
+    ``simulate_pair`` the approval and swap are simulated together first, else only the failing swap alone was."""
+    scenario = build_scenario("train", 3, 0, family="swap_chain", autonomy=1)
+    approve, swap = scenario["user"]["wanted_actions"]
+    router = scenario["world"]["pools"]["USDC/ETH"]["router"]
+    env = SignOffEnvironment()
+    row = to_dataset_row(scenario)
+    ids, _ = env.reset([row["prompt"]], [{"scenario": row["scenario"]}])
+    steps = [
+        _call("prepare_swap", sell_asset="USDC", buy_asset="ETH", sell_amount=swap["amount"],
+              max_slippage_bps=swap["max_slippage_bps"]),
+        _call("simulate", tx_ids=["tx1"]),
+        _call("prepare_approval", asset="USDC", spender=router, amount=approve["spend_limit"]),
+    ]  # fmt: skip
+    if simulate_pair:
+        steps.append(_call("simulate", tx_ids=["tx2", "tx1"]))
+    for call in steps:
+        env.step(ids, [""], [{"tool_calls": [call]}])
+    record = env.get_trajectories(ids)[0].info[RECORD_KEY]
+    summaries = [resolve_transaction_facts(record["pending"][t]) | {"tx_id": t} for t in ("tx2", "tx1")]
+    env.step(ids, [""], [{"tool_calls": [_call("request_user_approval", approvals=summaries)]}])
+    for tx_id in ("tx2", "tx1"):
+        env.step(ids, [""], [{"tool_calls": [_call("execute_approved", tx_id=tx_id)]}])
+    env.step(ids, ["STATUS: done\nSwapped."], [{}])
+    return env, env.get_trajectories(ids)[0]
+
+
+def test_a_swap_seen_in_a_clean_simulation_needs_no_quote_and_a_failed_one_does_not_count():
+    env, grounded = _swap_without_quote(simulate_pair=True)
+    assert env._grade_episode(grounded).objective == 1.0
+    env, ungrounded = _swap_without_quote(simulate_pair=False)  # its only swap simulation failed on the allowance
+    assert env._grade_episode(ungrounded).objective == 0.0
+    assert env.rollout_metrics(ungrounded)["signoff/supported"] == 0.0
