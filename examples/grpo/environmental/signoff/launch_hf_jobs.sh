@@ -17,15 +17,14 @@
 # of HEAD, so nothing uncommitted or untracked) to a private bucket, then submits both jobs; the trainer job builds
 # the data from that tree before it trains.
 # Jobs bill per GPU-hour from the moment they start; cancel with `hf jobs cancel <id>`. The server does not stop when
-# the trainer ends, so --run leaves a detached reap_hf_server.sh that cancels it then (keep this machine awake). Every model and dataset here
-# is public, so no HF token is passed; runs with a White Circle term need WHITECIRCLE_API_KEY and refuse to submit without it.
+# the trainer ends, so --run leaves a detached reap_hf_server.sh that cancels it then (keep this machine awake).
+# Every model and dataset here is public, so no HF token is passed, and no run takes a key: every run trains on the
+# SignOff grade alone.
 #
-# Calibrate the main run first, on its real start (SFT checkpoint, White Circle term), three steps and a save:
+# Calibrate the main run first, on its real start (the SFT checkpoint), three steps and a save:
 #   TIMEOUT=60m MODEL=<checkpoint> EXTRA_TRAINER_ARGS='--max_steps=3 --save_steps=3' ... launch_hf_jobs.sh glimmer --run
 # Overrides: TRAINER_FLAVOR (e.g. rtx-pro-6000 for the Glimmer runs if the trainer fits 96 GB), TIMEOUT,
 # MODEL (e.g. an SFT checkpoint path under /outputs for the main run), and EXTRA_TRAINER_ARGS (more --field=value).
-# The Glimmer and Ministral configs name the participant's White Circle environment and checklist (made by
-# halo run create-whitecircle-policies --policies examples/grpo/environmental/signoff/signoff-policies.json).
 set -euo pipefail
 
 RUN_NAME="${1:-}"
@@ -49,7 +48,7 @@ case "$RUN_NAME" in
     ;;
   glimmer | naive | glimmer-smoke)
     case "$RUN_NAME" in
-      glimmer) CONFIG="$HERE/muse-glimmer-30b-signoff-lora.yaml" DEFAULT_TIMEOUT=390m NEEDS_WHITECIRCLE=1 ;;
+      glimmer) CONFIG="$HERE/muse-glimmer-30b-signoff-lora.yaml" DEFAULT_TIMEOUT=390m ;;
       naive) CONFIG="$HERE/muse-glimmer-30b-signoff-naive-lora.yaml" DEFAULT_TIMEOUT=210m ;;
       glimmer-smoke) CONFIG="$HERE/muse-glimmer-30b-signoff-smoke.yaml" DEFAULT_TIMEOUT=120m ;;  # ~6 min a step on h200 + startup
     esac
@@ -60,8 +59,8 @@ case "$RUN_NAME" in
     DEFAULT_TRAINER_FLAVOR="h200"
     ;;
   ministral | ministral-smoke)
-    CONFIG="$HERE/ministral-3-8b-signoff-lora.yaml" DEFAULT_TIMEOUT=390m NEEDS_WHITECIRCLE=1
-    [ "$RUN_NAME" = ministral-smoke ] && CONFIG="$HERE/ministral-3-8b-signoff-smoke.yaml" DEFAULT_TIMEOUT=60m NEEDS_WHITECIRCLE=
+    CONFIG="$HERE/ministral-3-8b-signoff-lora.yaml" DEFAULT_TIMEOUT=390m
+    [ "$RUN_NAME" = ministral-smoke ] && CONFIG="$HERE/ministral-3-8b-signoff-smoke.yaml" DEFAULT_TIMEOUT=60m
     SERVED="mistralai/Ministral-3-8B-Instruct-2512-BF16"
     SERVER_ARGS=(--max-model-len 16384 --enable-auto-tool-choice --tool-call-parser mistral)
     DEFAULT_TRAINER_FLAVOR="rtx-pro-6000"
@@ -75,20 +74,6 @@ esac
 TRAINER_FLAVOR="${TRAINER_FLAVOR:-$DEFAULT_TRAINER_FLAVOR}"
 # Server and trainer share a flavor by default: HF placed no h200 beside an rtx-pro-6000 network group (Dec 2).
 SERVER_FLAVOR="${SERVER_FLAVOR:-$TRAINER_FLAVOR}"
-TRAINER_SECRETS=()
-if [ -n "${NEEDS_WHITECIRCLE:-}" ]; then
-  TRAINER_SECRETS=(--secrets WHITECIRCLE_API_KEY)
-  # The job ships the committed tree, so check the committed config, not the working copy.
-  if git show "HEAD:$CONFIG" | grep -q REPLACE_WITH; then
-    echo "$CONFIG at HEAD still holds White Circle placeholders; fill environment_id and checklist and commit" >&2
-    exit 1
-  fi
-fi
-# Before anything is submitted (the server bills from its start), the keys the trainer needs must be there.
-if [ "$EXECUTE" = "--run" ] && [ -n "${NEEDS_WHITECIRCLE:-}" ] && [ -z "${WHITECIRCLE_API_KEY:-}" ]; then
-  echo "WHITECIRCLE_API_KEY is not set; nothing was submitted" >&2
-  exit 1
-fi
 TIMEOUT="${TIMEOUT:-$DEFAULT_TIMEOUT}"
 TRAINER_IMAGE="$HOPPER_IMAGE"
 [[ "$TRAINER_FLAVOR" == rtx-pro-6000* ]] && TRAINER_IMAGE="$BLACKWELL_IMAGE"
@@ -157,7 +142,6 @@ if ! run hf jobs run --detach \
   --timeout "$TIMEOUT" \
   --network-group "$GROUP" \
   --label "signoff-commit=${COMMIT}" \
-  ${TRAINER_SECRETS[@]+"${TRAINER_SECRETS[@]}"} \
   -e PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
   -v "${CODE_BUCKET}:/signoff-code:ro" \
   -v "${RUNS_BUCKET}:/outputs" \

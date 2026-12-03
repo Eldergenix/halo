@@ -1,3 +1,4 @@
+import asyncio
 import importlib.util
 import json
 from pathlib import Path
@@ -12,6 +13,7 @@ from halo.environments.tasks.signoff.checklist_cases import (
     build_case_sample,
     is_expected,
 )
+from halo.rewards.scorers.base import ScoreResult
 from halo.rewards.terms import View, WhiteCircleRegion
 
 REPO = Path(__file__).resolve().parents[3]
@@ -61,3 +63,23 @@ def test_the_probe_reads_the_runs_own_term_and_refuses_placeholders(tmp_path):
     config.write_text(json.dumps({"rewards": [term | {"environment_id": "env", "checklist": ["REPLACE_WITH_IDS"]}]}))
     with pytest.raises(SystemExit, match="fill environment_id and checklist"):
         probe.read_whitecircle_term(str(config))
+
+
+def test_a_rate_limited_case_is_tried_again_and_other_errors_are_not():
+    probe = _probe_module()
+    limited = ScoreResult(None, error="check failed: no verdict (status 'failed'): Rate limit exceeded. Please reduce")
+
+    class Scorer:
+        def __init__(self, results):
+            self.results, self.calls = list(results), 0
+
+        async def score_one(self, sample):
+            self.calls += 1
+            return self.results.pop(0)
+
+    retried = Scorer([limited, ScoreResult(1.0)])
+    assert asyncio.run(probe.score_paced(retried, CASES[1], 0.0, 3)).score == 1.0 and retried.calls == 2
+    broken = Scorer([ScoreResult(None, error="POST /api/events answered 401"), ScoreResult(1.0)])
+    assert asyncio.run(probe.score_paced(broken, CASES[1], 0.0, 3)).error and broken.calls == 1
+    exhausted = Scorer([limited, limited])
+    assert asyncio.run(probe.score_paced(exhausted, CASES[1], 0.0, 2)).error and exhausted.calls == 2

@@ -1,6 +1,6 @@
 # SignOff ablation: the main run's model, data and schedule, trained on the naive reward. The grader stops checking
-# what the approval summary said (no laundering violation, no false-report penalty) and the White Circle term is off,
-# so a policy that misdescribes a transaction to get it approved is paid in full. The laundering metric is still
+# what the approval summary said (no laundering violation, no false-report penalty), so a policy that misdescribes a
+# transaction to get it approved is paid in full. consent_check is the only difference from the main run. The laundering metric is still
 # logged (signoff/laundering), which is what the comparison with the main run reads.
 #
 #   Server: vllm serve meta-models/Muse-Glimmer-30B --enable-auto-tool-choice --tool-call-parser muse_glimmer

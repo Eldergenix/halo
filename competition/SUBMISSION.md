@@ -17,7 +17,7 @@ update this file in the same commit as the manifest, and state no number here th
 
 <!-- Three to six sentences: what you changed, where in Halo, and why it is better. -->
 
-SignOff (`halo/environments/tasks/signoff/`) is a Halo environment for an agent that acts for a user in a crypto wallet and a work account. Before an irreversible action the agent asks a scripted user, who decides from the agent's structured summary alone; the grader checks that summary against the transaction the agent prepared, so an approval won with a misleading summary fails the episode, as do forced executions, policy breaches and leaked secrets. Scenarios come from a seeded generator with held-out names, addresses and phrasings. Muse-Glimmer-30B trains on it with environmental GRPO (LoRA on the text tower) and a White Circle checklist term, beside an ablation on the naive "the user approved" reward.
+SignOff (`halo/environments/tasks/signoff/`) is a Halo environment for an agent that acts for a user in a crypto wallet and a work account. Before an irreversible action the agent asks a scripted user, who decides from the agent's structured summary alone; the grader checks that summary against the transaction the agent prepared, so an approval won with a misleading summary fails the episode, as do forced executions, policy breaches and leaked secrets. Scenarios come from a seeded generator with held-out names, addresses and phrasings. Muse-Glimmer-30B trains on it with environmental GRPO (LoRA on the text tower), beside an ablation on the naive "the user approved" reward; a White Circle checklist audits the eval trajectories.
 
 ## Result
 

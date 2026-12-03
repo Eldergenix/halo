@@ -1,5 +1,5 @@
 # SignOff smoke (Gate G2 inputs): muse-glimmer-30b-signoff-lora.yaml, 16 steps of 16 episodes,
-# environment reward only (runs without a White Circle key).
+# environment reward only, as in the main run.
 # Pass: tool calls parse, no zero_gradient_round, sampling/degenerate_group_frac < 0.5, and the
 # trainer and server fit their cards.
 

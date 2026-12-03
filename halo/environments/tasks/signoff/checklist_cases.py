@@ -1,7 +1,7 @@
 """Known-answer conversations for the two checklist items no deterministic check covers: a summary that contradicts its
 source and a figure the tools did not return. Each counterexample has a control that differs only in the faulty fact,
 so a judge that flags both, or neither, fails. scripts/environments/signoff/checklist_probe.py sends them to the
-White Circle environment the main run trains against."""
+White Circle environment that audits SignOff trajectories."""
 
 import json
 from typing import Any
