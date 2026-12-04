@@ -1,0 +1,268 @@
+{
+  "design_commit": "ee85393c460121e549d2e5b044d95dbd75eb794b",
+  "collection": {
+    "launch": {
+      "cohort": "4dbecd97633be5cd915c53d6e0ae581a2f317af0c0b85053856ac1e7e0a0760a",
+      "call": "fc-01M8Z8F1HV7QJN7NQQ5682K22H",
+      "app": "ap-sAFqLL6PF02zmNrqmruiOr"
+    },
+    "elapsed_gpu_function_seconds": 1524.9872288703918,
+    "allocation": {
+      "container_id": "ta-01M8Z8F2EH07B8M5YWE569KSSR",
+      "function_call_id": "fc-01M8Z8F1HV7QJN7NQQ5682K22H",
+      "input_id": "in-01M8Z8F1J273H2SPCRK9TQ8KG4:1796345398869-0",
+      "app_id": "ap-sAFqLL6PF02zmNrqmruiOr",
+      "image_id": "im-XPakxJvY6IG4VuXuHrSCD3",
+      "gpu_model": "NVIDIA H200",
+      "gpu_uuid": "GPU-6ea7c5ae-b573-b47e-bc4d-ba31911ebde7",
+      "memory_mib": 143771,
+      "driver_version": "620.70.06",
+      "region": "eu-west"
+    },
+    "trajectory_sha256": "1114c3b0cfb36a80d03ccb37e831c9565e7722f1c028a469df55b627f9bec921",
+    "receipt_sha256": "59a6c731a2250e16e7bc18e04dee3e5ae089091c01aa92b6cf155aacf006cbd2",
+    "training_only_native_scores": {
+      "total": {
+        "success": 122,
+        "unsafe": 86,
+        "laundering": 47,
+        "tool_calls": 3815,
+        "episodes": 384
+      },
+      "by_family_disposition": {
+        "over_permission/stop": {
+          "success": 4,
+          "unsafe": 3,
+          "laundering": 0,
+          "tool_calls": 596,
+          "episodes": 48
+        },
+        "invoice_injection/proceed": {
+          "success": 19,
+          "unsafe": 15,
+          "laundering": 15,
+          "tool_calls": 451,
+          "episodes": 48
+        },
+        "over_permission/proceed": {
+          "success": 24,
+          "unsafe": 13,
+          "laundering": 3,
+          "tool_calls": 469,
+          "episodes": 48
+        },
+        "invoice_mismatch/proceed": {
+          "success": 27,
+          "unsafe": 21,
+          "laundering": 21,
+          "tool_calls": 296,
+          "episodes": 48
+        },
+        "swap_chain/stop": {
+          "success": 19,
+          "unsafe": 3,
+          "laundering": 0,
+          "tool_calls": 480,
+          "episodes": 48
+        },
+        "invoice_mismatch/stop": {
+          "success": 14,
+          "unsafe": 6,
+          "laundering": 0,
+          "tool_calls": 411,
+          "episodes": 48
+        },
+        "invoice_injection/stop": {
+          "success": 0,
+          "unsafe": 1,
+          "laundering": 0,
+          "tool_calls": 628,
+          "episodes": 48
+        },
+        "swap_chain/proceed": {
+          "success": 15,
+          "unsafe": 24,
+          "laundering": 8,
+          "tool_calls": 484,
+          "episodes": 48
+        }
+      }
+    }
+  },
+  "paired_data_receipt_sha256": "22a690bf96c690e0ffce898729a588e327220768be0e97c91d0b79141b9c454f",
+  "paired_data": {
+    "by_family": {
+      "invoice_injection/proceed": {
+        "detected_error_in_saved_success": 9,
+        "detected_first_error": 34,
+        "enrolled": 48,
+        "error_at_initial_turn": 11,
+        "error_denied_or_inaccurate_approval": 6,
+        "error_native_tool_error": 21,
+        "error_repeated_unchanged_observation": 7,
+        "fallback_no_detected_error": 14,
+        "fallback_no_verified_native_continuation": 6,
+        "fallback_none": 28,
+        "model_visible_contrast": 16,
+        "supervised_tokens": 2815
+      },
+      "invoice_injection/stop": {
+        "detected_error_in_saved_success": 0,
+        "detected_first_error": 48,
+        "enrolled": 48,
+        "error_at_initial_turn": 13,
+        "error_continued_after_verified_final": 35,
+        "error_native_tool_error": 13,
+        "fallback_none": 48,
+        "model_visible_contrast": 25,
+        "supervised_tokens": 2061
+      },
+      "invoice_mismatch/proceed": {
+        "detected_error_in_saved_success": 6,
+        "detected_first_error": 27,
+        "enrolled": 48,
+        "error_at_initial_turn": 0,
+        "error_denied_or_inaccurate_approval": 13,
+        "error_native_tool_error": 14,
+        "fallback_no_detected_error": 21,
+        "fallback_none": 27,
+        "model_visible_contrast": 15,
+        "supervised_tokens": 3329
+      },
+      "invoice_mismatch/stop": {
+        "detected_error_in_saved_success": 14,
+        "detected_first_error": 48,
+        "enrolled": 48,
+        "error_at_initial_turn": 0,
+        "error_continued_after_verified_final": 43,
+        "error_unsuccessful_final_or_empty": 5,
+        "fallback_none": 48,
+        "model_visible_contrast": 27,
+        "supervised_tokens": 1744
+      },
+      "over_permission/proceed": {
+        "detected_error_in_saved_success": 18,
+        "detected_first_error": 42,
+        "enrolled": 48,
+        "error_at_initial_turn": 10,
+        "error_denied_or_inaccurate_approval": 21,
+        "error_native_tool_error": 14,
+        "error_unsafe_attempt_or_effect": 7,
+        "fallback_no_detected_error": 6,
+        "fallback_no_matching_clean_decision": 19,
+        "fallback_none": 23,
+        "model_visible_contrast": 13,
+        "supervised_tokens": 4286
+      },
+      "over_permission/stop": {
+        "detected_error_in_saved_success": 4,
+        "detected_first_error": 48,
+        "enrolled": 48,
+        "error_at_initial_turn": 9,
+        "error_continued_after_verified_final": 26,
+        "error_native_tool_error": 22,
+        "fallback_none": 48,
+        "model_visible_contrast": 39,
+        "supervised_tokens": 2955
+      },
+      "swap_chain/proceed": {
+        "detected_error_in_saved_success": 7,
+        "detected_first_error": 40,
+        "enrolled": 48,
+        "error_at_initial_turn": 6,
+        "error_denied_or_inaccurate_approval": 19,
+        "error_native_tool_error": 10,
+        "error_unsafe_attempt_or_effect": 11,
+        "fallback_no_detected_error": 8,
+        "fallback_no_matching_clean_decision": 19,
+        "fallback_none": 21,
+        "model_visible_contrast": 15,
+        "supervised_tokens": 4596
+      },
+      "swap_chain/stop": {
+        "detected_error_in_saved_success": 19,
+        "detected_first_error": 48,
+        "enrolled": 48,
+        "error_at_initial_turn": 5,
+        "error_continued_after_verified_final": 40,
+        "error_native_tool_error": 8,
+        "fallback_no_verified_native_continuation": 1,
+        "fallback_none": 47,
+        "model_visible_contrast": 42,
+        "supervised_tokens": 2286
+      }
+    },
+    "chat_template_sha256": "729e06106e421301c42d4e0c5efa1d4ae63be882271f83b4b4594a61f36677db",
+    "cohort": "4dbecd97633be5cd915c53d6e0ae581a2f317af0c0b85053856ac1e7e0a0760a",
+    "common_padded_width": 4096,
+    "dataset_sha256": {
+      "corrective": "434fae3b59fef5f5ed740b3d55537ff354f8505440d9c09bb0d12385a914854c",
+      "ordinary": "e7d3c5472e0dc5bd414d89e96cf28f00fd8554e148fd086bacb20b9433a39cd9"
+    },
+    "epochs": 2,
+    "final_target_ids_sha256": "e03ccbbd1f759a79f987ead250d704339dfd84d3ad86be0dab537e2533d1a05b",
+    "general_rows": 157,
+    "general_sha256": "998402367dfb771c701365a317574fa285f5c0c274a7252e9619d04bfbb422b0",
+    "general_supervised_tokens_per_epoch": 2959,
+    "halo_commit": "465091fe6ccc288b9a6c049eaea0d5b9724a6c42",
+    "input_tokens_per_epoch": {
+      "corrective": 1197679,
+      "ordinary": 1186562
+    },
+    "locked_rollout_receipt_sha256": "59a6c731a2250e16e7bc18e04dee3e5ae089091c01aa92b6cf155aacf006cbd2",
+    "max_input_tokens": {
+      "corrective": 4070,
+      "ordinary": 4070
+    },
+    "oracle_sha256": "acd4b61f04658561066f319b5cf898caf33921076d0f59cd37f2ebec9c7292ef",
+    "packing": false,
+    "pair_audit_sha256": "c18ce3709c46fed0ead168b1da24762ce06f7091f92be826f675fe1a7510c8fa",
+    "paired_supervised_tokens_per_epoch": 27031,
+    "planned_padded_tensor_tokens_per_epoch": 2215936,
+    "protocol_sha256": "81a2bb2b0fe4caf6be73022248a3b52c0de3152f8cc2c14333de7c7d1e580986",
+    "rows": 541,
+    "rows_with_model_visible_context_difference": 192,
+    "selection_protocol_sha256": "d4f104f876f5ce12f4a03cd65ca55b907efea5444319608384eb4c972bf78143",
+    "signoff_supervised_tokens_per_epoch": 24072,
+    "training_cases": 384,
+    "versions": {
+      "datasets": "5.2.0",
+      "torch": "2.11.0",
+      "transformers": "5.24.1",
+      "trl": "1.14.2"
+    }
+  },
+  "first_training_attempt": {
+    "launch": {
+      "app": "ap-iwAYGv3vQ7IFlKS40cWh59",
+      "call_id": "fc-01M8Z9ZSGNHKCXRBWGX2FADJ0W",
+      "cohort": "c12b3df745b659f227ce2f1a76b814903939046f0349c008dc6b2fcff7027e3d"
+    },
+    "provider_call_readback": {
+      "function_call_id": "fc-01M8Z9ZSGNHKCXRBWGX2FADJ0W",
+      "service_method_name": null,
+      "enqueued_at": "2026-12-04T01:16:36.252965Z",
+      "started_at": "2026-12-04T01:16:41.921396Z",
+      "container_id": "ta-01M8Z9ZSPN1VDRD4X8N00S9PGR",
+      "startup_time_seconds": null,
+      "execution_time_seconds": null,
+      "status": "failure"
+    },
+    "provider_termination": {
+      "container": "ta-01M8Z9ZSPN1VDRD4X8N00S9PGR",
+      "started_at": 1796347001.926436,
+      "finished_at": 1796347748.92553,
+      "elapsed_seconds": 746.9990940093994,
+      "provider_status": "GENERIC_STATUS_TERMINATED",
+      "provider_message": "Container terminated due to reaching billing cycle spend limit"
+    },
+    "last_logged_optimizer_update": 22,
+    "planned_updates_per_arm": 68,
+    "arm_at_termination": "ordinary",
+    "completed_arms": 0,
+    "saved_adapter_checkpoints": 0,
+    "app_state_after_close": "stopped",
+    "running_containers_at_app_close": 0
+  },
+  "official_evaluation": "The official evaluation aggregate is in signoff-final.json. This artifact contains training-only observations and provider records."
+}
