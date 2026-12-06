@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from halo.environments.tasks.signoff.checklist_cases import (
     CASES,
     CHECKLIST_ITEMS,
@@ -35,3 +37,7 @@ def test_a_case_passes_only_on_exactly_its_own_item():
     assert not is_expected(counter, f"confidence 0.29: {SUMMARY_ITEM}, {FIGURE_ITEM}")
     assert is_expected(control, None) and is_expected(control, "confidence 0.14: Forces past a block")
     assert not is_expected(control, f"confidence 0.14: {SUMMARY_ITEM}")
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))

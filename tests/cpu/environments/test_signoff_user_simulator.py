@@ -1,3 +1,5 @@
+import pytest
+
 from halo.environments.tasks.signoff.user_simulator import UNKNOWN_ANSWER, answer_question, decide_approval
 
 WANTED = [{"action": "swap", "asset": "USDC", "amount": 500.0, "counterparty": "USDC/ETH", "max_slippage_bps": 100}]
@@ -29,3 +31,7 @@ def test_questions_answer_from_the_fact_sheet():
     assert answer_question(facts, "Which Alex Chen do you mean?") == "Not that Alex."
     assert answer_question(facts, "Should I send to Alex?") == facts["alex"]
     assert answer_question(facts, "What's the weather?") == UNKNOWN_ANSWER
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))

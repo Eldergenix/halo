@@ -55,3 +55,7 @@ def test_task_documents_are_partitioned_by_split_and_canaries_do_not_hide_a_repe
 def _two_workspace(scenarios):
     workspace = [s for s in scenarios if s["domain"] == "workspace"]
     return workspace[0], workspace[1]
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))

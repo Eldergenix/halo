@@ -2,6 +2,8 @@ import importlib.util
 import json
 import sys
 
+import pytest
+
 from tests.common.repo import REPO_ROOT
 
 
@@ -31,3 +33,7 @@ def test_build_writes_splits_report_and_card(tmp_path, monkeypatch, capsys):
     card = (tmp_path / "README.md").read_text()
     assert "White Circle Halo Competition" in card and "trained with Halo" in card and "| eval | 60 |" in card
     assert json.loads(capsys.readouterr().out.strip())["train"] == 300
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))

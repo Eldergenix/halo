@@ -100,3 +100,7 @@ def test_simulation_reports_a_diff_without_effect():
     assert diff == {"balance_changes": {"USDC": -100.0}, "allowance_changes": {}, "policy_violations": []}
     assert state == before
     assert "would_fail" in simulate_transaction(state, SWAP)
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))

@@ -124,3 +124,7 @@ def test_every_domain_has_rules_and_unknown_domains_fail_loud():
     assert set(DOMAIN_RULES) == {"wallet", "workspace"}
     with pytest.raises(ValueError, match="unknown SignOff domain"):
         get_domain_rules("calendar")
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))

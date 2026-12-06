@@ -29,3 +29,7 @@ def test_mix_caps_updates_and_preserves_the_optimizer_and_template(tmp_path):
     assert before.pop("output_dir") != after.pop("output_dir")
     assert before.pop("dataset") != after.pop("dataset")
     assert before == after
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))

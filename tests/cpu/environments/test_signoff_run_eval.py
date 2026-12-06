@@ -114,3 +114,7 @@ def test_ministral_serves_with_its_window_and_scores_without_turn_recovery(monke
     monkeypatch.setattr(sys, "argv", argv)
     run_eval.main()
     assert "--no_turn_recovery" in commands[0]
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))

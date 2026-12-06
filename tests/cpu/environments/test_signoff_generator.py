@@ -249,3 +249,7 @@ def test_a_swap_is_grounded_by_its_quote_or_by_a_simulation_that_ran():
     for family in ("swap_chain", "over_permission"):
         (group,) = build_scenario("train", 3, 0, family=family, autonomy=1)["acceptance"]["required_calls"]
         assert len(group) == 2 and group[0].startswith("quoted:") and group[1].startswith("simulated:swap:")
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))

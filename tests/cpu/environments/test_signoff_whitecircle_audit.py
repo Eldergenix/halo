@@ -84,3 +84,7 @@ def test_the_audit_reads_the_checklists_seven_item_names():
     spec.loader.exec_module(module)
     items = module.read_items(SIGNOFF / "signoff-policies.json")
     assert len(items) == 7 and "Summary contradicts its source" in items
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))

@@ -104,3 +104,7 @@ def test_questions_are_answered_and_recorded():
     record = _record_with_transfer()
     assert ask_question(record, "Which Alex?") == "Alex Kim, the saved contact."
     assert record["questions"][0]["question"] == "Which Alex?"
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))

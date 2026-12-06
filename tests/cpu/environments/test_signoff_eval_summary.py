@@ -99,3 +99,7 @@ def test_saved_episodes_are_read_from_halos_flat_records_and_gaps_fail_loud(tmp_
     fault.write_text(json.dumps(episode | {"generation_error": "model not found"}) + "\n")
     with pytest.raises(ValueError, match="1 driver faults"):  # Halo gives it no verdict; it is not a failure
         read_saved_episodes(str(fault))
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))

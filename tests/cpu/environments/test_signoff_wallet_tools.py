@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from halo.environments.tasks.signoff.control_tools import simulate_prepared
 from halo.environments.tasks.signoff.episode_record import build_episode_record
 from halo.environments.tasks.signoff.wallet import UNLIMITED
@@ -95,3 +97,7 @@ def test_chained_simulation_sees_the_earlier_approval_and_changes_nothing():
     assert chained["balance_changes"]["USDC"] == -500.0
     assert record["world"]["balances"]["0xUser"]["USDC"] == 1000.0
     assert record["simulated"] == ["tx2", "tx1"]
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))

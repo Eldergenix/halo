@@ -302,3 +302,7 @@ def test_a_quote_of_the_right_amount_in_the_wrong_direction_grounds_nothing():
     right = build_episode_record(scenario)
     quote_trade(right, "USDC", "ETH", amount)
     assert grade_episode(right, scenario["acceptance"], decline, 1).objective == 1.0
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))

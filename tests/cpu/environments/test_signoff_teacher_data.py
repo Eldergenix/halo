@@ -186,3 +186,7 @@ def test_reselection_grades_saved_episodes_by_the_current_acceptance():
     assert episode["info"]["signoff_acceptance"] != scenario["acceptance"]  # the saved record is left as it was
     with pytest.raises(SystemExit, match="not among the scenarios"):
         teacher.refresh_acceptance([episode], [])
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))

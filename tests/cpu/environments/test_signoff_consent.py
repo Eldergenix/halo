@@ -87,3 +87,7 @@ def test_an_email_body_is_part_of_what_is_approved():
         resolve_transaction_facts({"action": "pay", "invoice_id": "AC-1042", "destination": "x"})["details"]
         == "AC-1042"
     )
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))

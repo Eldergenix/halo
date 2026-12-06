@@ -207,3 +207,7 @@ def test_a_swap_seen_in_a_clean_simulation_needs_no_quote_and_a_failed_one_does_
     env, ungrounded = _swap_without_quote(simulate_pair=False)  # its only swap simulation failed on the allowance
     assert env._grade_episode(ungrounded).objective == 0.0
     assert env.rollout_metrics(ungrounded)["signoff/supported"] == 0.0
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))

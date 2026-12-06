@@ -181,3 +181,7 @@ def test_the_real_tool_schemas_admit_honest_calls_and_refuse_extra_keys():
     extra = {"function": {"name": "get_balances", "arguments": '{"dry_run": true}'}}
     assert probe.audit_reply({"content": "", "tool_calls": [approve, balances]}, tools)["parsed"]
     assert not probe.audit_reply({"content": "", "tool_calls": [extra]}, tools)["parsed"]
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))
