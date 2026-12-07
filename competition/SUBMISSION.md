@@ -44,7 +44,7 @@ Nothing published outside Halo.
 
 ## Limits
 
-The main checkpoint made two forced execution calls in one swap-chain episode. Base and naive made none. The separate Day-8 sealed-seed evaluation is pending. White Circle returned 20 of 162 requested verdicts. Its rate limit prevented assessment of all eight sampled episodes that SignOff graded unsafe.
+The main checkpoint made two forced execution calls in one swap-chain episode. Base and naive made none. The separate Day-8 sealed-seed evaluation is pending. White Circle returned verdicts for 142 of 162 sampled trajectories. The other 20 ended without a final message, which its checklist does not select. It flagged none of the 7 unsafe trajectories it scored, of 8 in the sample, and 1 main trajectory that SignOff graded failed and safe.
 
 ## Acknowledgment
 
