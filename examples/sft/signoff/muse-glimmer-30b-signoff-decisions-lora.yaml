@@ -1,0 +1,50 @@
+# SignOff decision tuning: LoRA SFT of the env-GRPO checkpoint on single decisions, each row one conversation prefix
+# whose last assistant turn is the reference decision with the reasoning the checkpoint itself sampled for it
+# (scripts/environments/signoff/decision_rows.py writes train.jsonl: a `prompt` conversation and its `tools`).
+# One H200 on HF Jobs: examples/sft/signoff/launch_decisions_on_hf.sh, whose job sets the four per-run fields below
+# (model_name_or_path, dataset, output_dir, save_steps) and leaves every other line as written.
+#
+# Only the last assistant turn of a row is trained, from its `<|start|>assistant` header through the reasoning
+# segment to the turn's terminator, so earlier turns of the prefix carry no loss.
+
+model_name_or_path: /scratch/signoff-decisions/start/merged   # the env-GRPO checkpoint, merged into the base
+attn_implementation: sdpa
+use_liger_kernel: false               # the family's Liger spec fuses only the loss until a GPU row checks the rest
+chat_template: jinja-templates/muse-glimmer/muse-glimmer-reasoning-effort.jinja  # the template rollouts and eval render
+force_chat_template: true
+
+dataset:
+- /scratch/signoff-decisions/train.jsonl
+tools_field: tools                    # every row trains: no test_size, the confirmation cases are generated apart
+assistant_message_template: "<|start|>assistant"
+train_on_last_assistant_only: true
+
+# --- LoRA (text tower only, the regex the env-GRPO configs use) ---
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_dropout: 0.0
+lora_target_modules: '.*language_model\.layers\.\d+\.(self_attn\.(original_attention\.)?(q_proj|k_proj|v_proj|o_proj)|mlp\.(gate_proj|up_proj|down_proj))'
+
+# One row per micro-batch, as in the warm-start recipe beside this file; a row pads to the next multiple of 64.
+per_device_train_batch_size: 1
+gradient_accumulation_steps: 16       # 16 decisions per step: 2,210 rows are 139 steps
+num_train_epochs: 1
+learning_rate: 2.0e-05
+lr_scheduler_type: cosine
+warmup_steps: 1
+optim: adamw_torch
+data_seed: 42
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+max_length: 8192                      # check_decision_rows.py refuses a row that renders longer
+packing: false
+pad_to_multiple_of: 64
+
+output_dir: checkpoints/sft-signoff-decisions-lora
+save_steps: 139                       # the last step: one adapter, saved once
+save_total_limit: 1
+save_only_model: true
+logging_steps: 1
+include_num_input_tokens_seen: all
+report_to: []

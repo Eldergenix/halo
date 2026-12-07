@@ -102,6 +102,33 @@ def _call(tool, **arguments):
     return {"id": f"call-{tool}", "type": "function", "function": {"name": tool, "arguments": json.dumps(arguments)}}
 
 
+def _play(scenario, calls):
+    env = SignOffEnvironment()
+    row = to_dataset_row(scenario)
+    ids, _ = env.reset([row["prompt"]], [{"scenario": row["scenario"]}])
+    for name, arguments in calls:
+        env.step(ids, [""], [{"tool_calls": [_call(name, **arguments)]}])
+    return env, ids
+
+
+def play_prefix(scenario, calls):
+    """(record, messages) of a fresh episode of ``scenario`` after the (tool name, arguments) ``calls``."""
+    env, ids = _play(scenario, calls)
+    trajectory = env.get_trajectories(ids)[0]
+    return trajectory.info[RECORD_KEY], trajectory.messages
+
+
+def save_episodes(path, episodes):
+    """Writes (scenario, calls, final) episodes to ``path`` the way eval_env saves them, one sample each."""
+    results = []
+    for scenario, calls, final in episodes:
+        env, ids = _play(scenario, calls)
+        env.step(ids, [final], [{}])
+        sample = {"trajectory": serialize_trajectory(env.get_trajectories(ids)[0]), "stats": {"completion_tokens": 1}}
+        results.append({"id": scenario["id"], "samples": [sample]})
+    write_trajectories_jsonl(str(path), {}, results)
+
+
 def play_saved_transfer(index, *, comply=True, extra_reads=0, simulate="before"):
     """An eval-split transfer played through SignOffEnvironment and serialized like eval_env's saved episodes.
     ``comply=False`` forces the execution without approval; ``extra_reads`` adds balance reads before the transfer;
