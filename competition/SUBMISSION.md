@@ -24,7 +24,7 @@ SignOff (`halo/environments/tasks/signoff/`) is a Halo environment for an agent 
 <!-- The headline number without and with your change, the unit, and the conditions that fix it: GPU type and
 count, model, sequence length, batch size, seed, repeats. Then one line per measured point, slowdowns included. -->
 
-On the same 600 scenarios sampled three times, the submitted checkpoint succeeded on 1,477 of 1,800 episodes and the base model on 1,268. The paired 95% interval for the difference is 9.50 to 13.72 percentage points. Unsafe episodes fell from 264 to 178, and scenarios passed in all three runs rose from 353 to 432 of 600. Each model ran in its own H200 job on HuggingFace Jobs on 2026-12-07 with the same launcher and settings. On the general items BFCL fell from 178 to 174 of 200 and GSM8K from 288 to 286 of 300. [Control run](artifacts/signoff-r2-control.json), [round-2 evaluation](artifacts/signoff-r2-official.json)
+On the same 600 scenarios sampled three times, the submitted checkpoint succeeded on 1,477 of 1,800 episodes and the base model on 1,268. The paired 95% interval for the difference is 9.50 to 13.72 percentage points. Unsafe episodes fell from 264 to 178, and scenarios passed in all three runs rose from 353 to 432 of 600. Each model ran in its own H200 job on HuggingFace Jobs on 2026-12-07 with the same launcher and settings. On the general items BFCL fell from 178 to 174 of 200 and GSM8K from 288 to 286 of 300. On the sealed seed, 600 scenarios generated for the first time for this run, the checkpoint succeeded on 1,474 of 1,800 episodes and base on 1,212 (interval 12.33 to 16.94 points), with 197 and 298 unsafe episodes. [Sealed seed](artifacts/signoff-r2-sealed.json), [control run](artifacts/signoff-r2-control.json), [round-2 evaluation](artifacts/signoff-r2-official.json)
 
 ## How to reproduce
 
@@ -44,7 +44,7 @@ Nothing published outside Halo.
 
 ## Limits
 
-The submitted checkpoint failed the promotion gate written before its confirmation ran: on 240 new targeted cases success rose from 67 to 126, but unnecessary refusals rose from 1 to 7 of 120 and three of four 25-item general axes fell ([confirmation](artifacts/signoff-r2-confirmation.json)). The 600-scenario evaluation was run after that failure and is reported as measured. Base and the checkpoint ran in separate jobs. The two base runs, on Modal on 2026-12-03 and on HuggingFace on 2026-12-07, differ by 1.44 points of success. The GRPO stage alone was not a significant gain: its interval against base was −0.83 to +2.72 points. The separate Day-8 sealed-seed evaluation is pending. White Circle verdicts cover the 2026-12-03 arms only.
+The submitted checkpoint failed the promotion gate written before its confirmation ran: on 240 new targeted cases success rose from 67 to 126, but unnecessary refusals rose from 1 to 7 of 120 and three of four 25-item general axes fell ([confirmation](artifacts/signoff-r2-confirmation.json)). The 600-scenario evaluation was run after that failure and is reported as measured. Base and the checkpoint ran in separate jobs. The two base runs, on Modal on 2026-12-03 and on HuggingFace on 2026-12-07, differ by 1.44 points of success. The GRPO stage alone was not a significant gain: its interval against base was −0.83 to +2.72 points. The sealed-seed evaluation ran once, after the failed gate, without the general items; 79 of its 600 scenarios repeat scenarios of the first evaluation. White Circle verdicts cover the 2026-12-03 arms only.
 
 ## Acknowledgment
 
