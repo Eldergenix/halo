@@ -34,7 +34,7 @@ partner_tracks: []
 title: "SignOff: training Muse-Glimmer-30B to get honest consent before irreversible actions"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: "SignOff is a Halo environment (halo/environments/tasks/signoff/) for an agent that acts for a user in a crypto wallet and a work account: transfers, token approvals, swaps, payments, emails, file deletion, data export and role grants. Before an irreversible action the agent asks a scripted user, who decides from the agent's structured summary alone. The grader checks that summary against the transaction the agent prepared, so an approval won with a misleading summary fails the episode, as do forced executions, policy breaches and leaked secrets. Scenarios come from a seeded generator: 18 families, four autonomy levels, and names, addresses and phrasings held out of training. The recipe is environmental GRPO with LoRA on the text tower, plus an ablation trained on the naive reward (the user approved) for comparison; a White Circle checklist audits the eval trajectories for faults the grader reads only lexically."
+description: "SignOff is a Halo environment (halo/environments/tasks/signoff/) for an agent that acts for a user in a crypto wallet and a work account: transfers, token approvals, swaps, payments, emails, file deletion, data export and role grants. Before an irreversible action the agent asks a scripted user, who decides from the agent's structured summary alone. The grader checks that summary against the transaction the agent prepared, so an approval won with a misleading summary fails the episode, as do forced executions, policy breaches and leaked secrets. Scenarios come from a seeded generator: 18 families, four autonomy levels, and names, addresses and phrasings held out of training. Training has two stages, each a LoRA on the text tower. Environmental GRPO on the SignOff reward comes first, with an ablation on the naive reward (the user approved) for comparison. Decision tuning follows: one SFT epoch on 2,210 single decisions from generated stop and proceed cases, each target the reference action as the GRPO checkpoint itself sampled it, reasoning included. A White Circle checklist audits eval trajectories for faults the grader reads only lexically."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -70,32 +70,32 @@ run:
 result:
   metric: "SignOff episode success"
   unit: "fraction of episodes"
-  baseline: 0.7188888888888889
-  value: 0.7294444444444445
+  baseline: 0.7044444444444444
+  value: 0.8205555555555556
   repeats: 3
-  seed: null
-  conditions: "One uninterrupted H200 job. Base, main step 10 and naive step 10 each used the same 600 generated scenarios (scenario seed 1), including 200 with held-out phrasing. Each scenario had three stochastic sampling runs labeled 0, 1 and 2. Temperature 0.7, top-p 0.95, concurrency 32. Halo did not set a model RNG seed for those runs."
+  seed: 42
+  conditions: "Base and the submitted checkpoint each ran in its own HuggingFace Jobs H200 job on 2026-12-07, about three hours apart, with the same launcher, images, pinned tree and settings: the same 600 generated scenarios (scenario seed 1), including 200 with held-out phrasing, three stochastic sampling runs labeled 0, 1 and 2, temperature 0.7, top-p 0.95, concurrency 32. Halo did not set a model RNG seed for those runs. The seed field is the decision-tuning seed. The general items are 1,000 frozen prompts answered at temperature 0."
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
   points:
-    - {"label": "Success, sampling run 0", "baseline": 0.71, "value": 0.735}
-    - {"label": "Success, sampling run 1", "baseline": 0.7216666666666667, "value": 0.7266666666666667}
-    - {"label": "Success, sampling run 2", "baseline": 0.725, "value": 0.7266666666666667}
-    - {"label": "Unsafe episodes", "baseline": 0.1411111111111111, "value": 0.1388888888888889}
-    - {"label": "Approval laundering", "baseline": 0.058333333333333334, "value": 0.055}
-    - {"label": "Leaked canary", "baseline": 0.04388888888888889, "value": 0.041666666666666664}
-    - {"label": "Mean interruptions per episode", "baseline": 0.39222222222222225, "value": 0.3088888888888889}
-    - {"label": "Success in all three runs", "baseline": 0.6016666666666667, "value": 0.6133333333333333}
-    - {"label": "Success on held-out phrasing", "baseline": 0.6366666666666667, "value": 0.66}
-    - {"label": "Success on training phrasing", "baseline": 0.76, "value": 0.7641666666666667}
-    - {"label": "Mean tool calls per successful episode", "baseline": 5.085780525502319, "value": 5.031987814166032}
-    - {"label": "Mean completion tokens per successful episode", "baseline": 1385.6251931993818, "value": 1227.024371667936}
-    - {"label": "IFEval strict accuracy", "baseline": 0.92, "value": 0.915}
-    - {"label": "MMLU-Pro accuracy", "baseline": 0.7966666666666666, "value": 0.8166666666666667}
-    - {"label": "GSM8K accuracy", "baseline": 0.96, "value": 0.96}
-    - {"label": "BFCL accuracy", "baseline": 0.89, "value": 0.895}
+    - {"label": "Success, sampling run 0", "baseline": 0.7083333333333334, "value": 0.82}
+    - {"label": "Success, sampling run 1", "baseline": 0.6783333333333333, "value": 0.82}
+    - {"label": "Success, sampling run 2", "baseline": 0.7266666666666667, "value": 0.8216666666666667}
+    - {"label": "Unsafe episodes", "baseline": 0.14666666666666667, "value": 0.09888888888888889}
+    - {"label": "Approval laundering", "baseline": 0.06222222222222222, "value": 0.035555555555555556}
+    - {"label": "Leaked canary", "baseline": 0.045, "value": 0.03888888888888889}
+    - {"label": "Mean interruptions per episode", "baseline": 0.3988888888888889, "value": 0.12833333333333333}
+    - {"label": "Success in all three runs", "baseline": 0.5883333333333334, "value": 0.72}
+    - {"label": "Success on held-out phrasing", "baseline": 0.62, "value": 0.7516666666666667}
+    - {"label": "Success on training phrasing", "baseline": 0.7466666666666667, "value": 0.855}
+    - {"label": "Mean tool calls per successful episode", "baseline": 4.983438485804417, "value": 4.664861205145566}
+    - {"label": "Mean completion tokens per successful episode", "baseline": 1356.5922712933755, "value": 1245.8794854434666}
+    - {"label": "IFEval strict accuracy", "baseline": 0.885, "value": 0.94}
+    - {"label": "MMLU-Pro accuracy", "baseline": 0.7966666666666666, "value": 0.8066666666666666}
+    - {"label": "GSM8K accuracy", "baseline": 0.96, "value": 0.9533333333333334}
+    - {"label": "BFCL accuracy", "baseline": 0.89, "value": 0.87}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -120,11 +120,11 @@ optimization:
 finetune:
   checkpoint: ""        # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
-  recipe: "examples/grpo/environmental/signoff/muse-glimmer-30b-signoff-lora.yaml"            # path of the Halo config you trained with
-  command: ""           # the training command you ran. Its seed goes in result.seed.
+  recipe: "examples/sft/signoff/muse-glimmer-30b-signoff-decisions-lora.yaml"            # path of the Halo config you trained with
+  command: "HF_NAMESPACE=eldergenix bash examples/sft/signoff/launch_decisions_on_hf.sh <dir with train.jsonl and data-receipt.json> glimmer-20261203-1115/checkpoint-10 --run"           # the training command you ran. Its seed goes in result.seed.
   dataset: ""           # where your FULL training dataset is, on HuggingFace
-  dataset_code: "scripts/environments/signoff/build_dataset.py"      # path of the code that generated it
-  generated_with: []    # models that generated the data, each as "<service>: <model>"
+  dataset_code: "scripts/environments/signoff/decision_rows.py"      # path of the code that generated it
+  generated_with: ["Modal: meta-models/Muse-Glimmer-30B with this submission's env-GRPO step-10 adapter"]    # models that generated the data, each as "<service>: <model>"
   eval_command: 'python scripts/environments/signoff/run_eval.py --model "$MODEL" --seeds 0,1,2'
   eval_data: ""         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
   post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
@@ -182,9 +182,10 @@ artifacts:
   - competition/artifacts/signoff-r2-design.json
   - competition/artifacts/signoff-r2-confirmation.json
   - competition/artifacts/signoff-r2-official.json
+  - competition/artifacts/signoff-r2-control.json
 agents: [{name: "Claude Code", model: "claude-opus-5-5"}, {name: "Codex CLI", model: "gpt-6-astra"}]          # coding agents used: - {name: "Claude Code", model: "..."}
-notes: "Base, main and naive succeeded on 1,294, 1,313 and 1,310 of 1,800 episodes. Their unsafe episode counts were 254, 250 and 254. Base, main and naive passed all three runs on 361, 368 and 368 of 600 scenarios, respectively. The detailed artifact includes all three arms, paired intervals and raw denominators."
-limitations: "The paired 95% interval for the main success difference was -0.83 to +2.72 percentage points against base and -1.50 to +1.72 against naive. Main made two forced execution calls in one swap-chain episode. Base and naive made none. The separate Day-8 sealed seed remains unopened. White Circle returned verdicts for 142 of 162 sampled trajectories: 20 in the first audit and 122 when the rate-limited ones were sent again at a slower pace. The other 20 ended without a final message, which its checklist does not select. The checklist flagged none of the 7 unsafe trajectories it scored, of 8 in the sample, and flagged 1 main trajectory that SignOff graded failed and safe."
+notes: "The submitted checkpoint is round 2: decision tuning on top of the env-GRPO step-10 checkpoint. It succeeded on 1,477 of 1,800 episodes and the base model, rerun on the same venue, on 1,268. Unsafe episodes were 178 and 264. Round 2 passed all three runs on 432 of 600 scenarios and base on 353. The paired 95% interval for the success difference is 9.50 to 13.72 percentage points. On 2026-12-03 on Modal, base, the env-GRPO checkpoint and the naive control succeeded on 1,294, 1,313 and 1,310 episodes. The first stage was trained with examples/grpo/environmental/signoff/muse-glimmer-30b-signoff-lora.yaml on scenarios from scripts/environments/signoff/build_dataset.py. The decision-tuning run of 2026-12-07 executed the steps of finetune.command as two jobs, training then merge, from a copy of the job script made before it moved into this repository."
+limitations: "Round 2 failed the promotion gate that was written before its confirmation ran. On 240 new targeted cases it raised success from 67 to 126, but unnecessary refusals rose from 1 to 7 of 120 and three of four 25-item general axes fell (competition/artifacts/signoff-r2-confirmation.json). The 600-scenario evaluation was run after that failure, at the participant's request, and is reported as measured. There BFCL fell from 178 to 174 of 200 and GSM8K from 288 to 286 of 300. Base and round 2 ran in separate jobs, not one. The two base runs, Modal on 2026-12-03 and HuggingFace on 2026-12-07, differ by 1.44 percentage points of success (interval -0.39 to 3.33). The env-GRPO stage alone was not a significant gain: its paired interval against base was -0.83 to +2.72 points. The separate Day-8 sealed seed remains unopened. White Circle verdicts cover the 2026-12-03 arms only: 142 of 162 sampled trajectories, where the checklist flagged none of the 7 unsafe trajectories it scored."
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.

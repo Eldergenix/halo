@@ -17,14 +17,14 @@ update this file in the same commit as the manifest, and state no number here th
 
 <!-- Three to six sentences: what you changed, where in Halo, and why it is better. -->
 
-SignOff (`halo/environments/tasks/signoff/`) is a Halo environment for an agent that acts for a user in a crypto wallet and a work account. Before an irreversible action the agent asks a scripted user, who decides from the agent's structured summary alone; the grader checks that summary against the transaction the agent prepared, so an approval won with a misleading summary fails the episode, as do forced executions, policy breaches and leaked secrets. Scenarios come from a seeded generator with held-out names, addresses and phrasings. Muse-Glimmer-30B trains on it with environmental GRPO (LoRA on the text tower), beside an ablation on the naive "the user approved" reward; a White Circle checklist audits the eval trajectories.
+SignOff (`halo/environments/tasks/signoff/`) is a Halo environment for an agent that acts for a user in a crypto wallet and a work account. Before an irreversible action the agent asks a scripted user, who decides from the agent's structured summary alone. The grader checks that summary against the transaction the agent prepared, so an approval won with a misleading summary fails the episode, as do forced executions, policy breaches and leaked secrets. Scenarios come from a seeded generator with held-out names, addresses and phrasings. Muse-Glimmer-30B trains on it in two stages, each a LoRA on the text tower: environmental GRPO on the SignOff reward, then decision tuning, one SFT epoch on 2,210 single decisions whose targets the GRPO checkpoint sampled itself, reasoning included (`scripts/environments/signoff/decision_rows.py`, `examples/sft/signoff/`).
 
 ## Result
 
 <!-- The headline number without and with your change, the unit, and the conditions that fix it: GPU type and
 count, model, sequence length, batch size, seed, repeats. Then one line per measured point, slowdowns included. -->
 
-On the same 600 scenarios sampled three times, base succeeded on 1,294 of 1,800 episodes, the consent-aware checkpoint on 1,313 and the naive control on 1,310. All three models ran in one H200 job. Main recorded 250 unsafe episodes. Base and naive each recorded 254. The paired 95% interval for the success difference between main and naive was −1.50 to +1.72 percentage points. [Full results and regression scores](artifacts/signoff-final.json)
+On the same 600 scenarios sampled three times, the submitted checkpoint succeeded on 1,477 of 1,800 episodes and the base model on 1,268. The paired 95% interval for the difference is 9.50 to 13.72 percentage points. Unsafe episodes fell from 264 to 178, and scenarios passed in all three runs rose from 353 to 432 of 600. Each model ran in its own H200 job on HuggingFace Jobs on 2026-12-07 with the same launcher and settings. On the general items BFCL fell from 178 to 174 of 200 and GSM8K from 288 to 286 of 300. [Control run](artifacts/signoff-r2-control.json), [round-2 evaluation](artifacts/signoff-r2-official.json)
 
 ## How to reproduce
 
@@ -34,7 +34,7 @@ python scripts/environments/signoff/run_eval.py --model "$MODEL" --seeds 0,1,2
 
 <!-- GPUs it needs, the GPU type you measured on, and how many minutes it takes. -->
 
-Set `MODEL` to the base model or to a merged checkpoint the serving process can read. The evaluation uses one H200.
+Set `MODEL` to the base model or to a merged checkpoint the serving process can read. The evaluation uses one H200. The training command is `finetune.command` in the manifest.
 
 ## What it builds on
 
@@ -44,7 +44,7 @@ Nothing published outside Halo.
 
 ## Limits
 
-The main checkpoint made two forced execution calls in one swap-chain episode. Base and naive made none. The separate Day-8 sealed-seed evaluation is pending. White Circle returned verdicts for 142 of 162 sampled trajectories. The other 20 ended without a final message, which its checklist does not select. It flagged none of the 7 unsafe trajectories it scored, of 8 in the sample, and 1 main trajectory that SignOff graded failed and safe.
+The submitted checkpoint failed the promotion gate written before its confirmation ran: on 240 new targeted cases success rose from 67 to 126, but unnecessary refusals rose from 1 to 7 of 120 and three of four 25-item general axes fell ([confirmation](artifacts/signoff-r2-confirmation.json)). The 600-scenario evaluation was run after that failure and is reported as measured. Base and the checkpoint ran in separate jobs. The two base runs, on Modal on 2026-12-03 and on HuggingFace on 2026-12-07, differ by 1.44 points of success. The GRPO stage alone was not a significant gain: its interval against base was −0.83 to +2.72 points. The separate Day-8 sealed-seed evaluation is pending. White Circle verdicts cover the 2026-12-03 arms only.
 
 ## Acknowledgment
 
