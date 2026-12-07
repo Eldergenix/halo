@@ -3,34 +3,48 @@
 
     python scripts/environments/signoff/run_eval.py --model meta-models/Muse-Glimmer-30B
 
-The server comes from `vllm` on PATH when there is one, else from Docker with Halo's pinned vLLM image. With
-`--base_url` it uses a server that is already up instead. Muse models are served with the engine's own `muse_glimmer`
-tool and reasoning parsers and the chat template Halo's Glimmer recipes train with (read off the model's config.json,
-or `--parser`), others with `hermes`. A local checkpoint is served too. A Hub model must be public; no token is
-needed. The report (scripts/environments/signoff/evaluate.py) is printed and written outside the repository.
+Runs on a host that has only Docker and Python, where Halo cannot be imported: the server then comes from Halo's
+pinned vLLM image and the evaluator runs in the Halo image. Where Halo is importable, the evaluator runs in this
+interpreter and the server comes from `vllm` on PATH when there is one. With `--base_url` it uses a server that is
+already up. Muse models are served with the engine's `muse_glimmer` parsers and the chat template Halo's Glimmer
+recipes train with (read off config.json, or `--parser`), others with `hermes`. A Hub model must be public; no token
+is needed. The report (scripts/environments/signoff/evaluate.py) is printed and written outside the repository.
 """
 
 import argparse
+import importlib.util
 import json
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
-from huggingface_hub import file_exists, hf_hub_download
-from huggingface_hub.errors import EntryNotFoundError
-
 REPO_ROOT = Path(__file__).resolve().parents[3]
 VLLM_IMAGE = "public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0"
+HALO_IMAGES = ("halo:hopper", "halo:blackwell")  # local tags `whitehalo setup` leaves; the evaluator uses no GPU
+PUBLIC_HALO_IMAGE = "public.ecr.aws/whitecircle/halo:hopper-1.3.0"
+HUB_URL = "https://huggingface.co"
 TEMPLATE_DIR = REPO_ROOT / "jinja-templates" / "muse-glimmer"
 TEMPLATE_FILE = "muse-glimmer-reasoning-effort.jinja"
 PORT = 8000
 MAX_MODEL_LEN = 32768
 MISTRAL_MAX_MODEL_LEN = 16384  # Ministral's window stays under its llama-4 query-scale start, as in training
 READY_TIMEOUT_S = 60 * 60
+
+
+def read_hub_json(model: str, name: str) -> dict | None:
+    """One JSON file of a public Hub repo, or None when the repo has no such file."""
+    try:
+        with urllib.request.urlopen(f"{HUB_URL}/{model}/resolve/main/{name}", timeout=60) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return None
+        raise SystemExit(f"{model}: {name} is not readable without a token (HTTP {error.code})") from error
 
 
 def read_model_config(model: str) -> dict:
@@ -42,10 +56,10 @@ def read_model_config(model: str) -> dict:
             return json.loads((local / "config.json").read_text())
         is_adapter = (local / "adapter_config.json").is_file()
     else:
-        try:
-            return json.loads(Path(hf_hub_download(model, "config.json")).read_text())
-        except EntryNotFoundError:
-            is_adapter = file_exists(model, "adapter_config.json")
+        config = read_hub_json(model, "config.json")
+        if config is not None:
+            return config
+        is_adapter = read_hub_json(model, "adapter_config.json") is not None
     if is_adapter:
         raise SystemExit(
             f"{model} is a LoRA adapter, and this eval serves full checkpoints. Merge it first: python "
@@ -107,6 +121,35 @@ def pick_launcher() -> str:
     raise SystemExit("needs `vllm` on PATH or Docker with GPU access, or pass --base_url to a running server")
 
 
+def is_halo_importable() -> bool:
+    """Whether this interpreter holds Halo's stack, as the Halo image does and a bare host does not."""
+    return all(importlib.util.find_spec(name) is not None for name in ("torch", "trl"))
+
+
+def resolve_halo_image() -> str:
+    """A Halo image already on this machine, else the public pinned one, which Docker pulls."""
+    for image in HALO_IMAGES:
+        if subprocess.run(["docker", "image", "inspect", image], capture_output=True, check=False).returncode == 0:
+            return image
+    return PUBLIC_HALO_IMAGE
+
+
+def evaluator_prefix(output_dir: str) -> list[str]:
+    """What runs evaluate.py: this interpreter where Halo is importable, else the Halo image under Docker on the
+    host network, with this checkout at /workspace and ``output_dir`` at its own path."""
+    script = "scripts/environments/signoff/evaluate.py"
+    if is_halo_importable():
+        return [sys.executable, str(REPO_ROOT / script)]
+    if not shutil.which("docker"):
+        raise SystemExit("the evaluator needs Halo: run this inside the Halo image, or on a host with Docker")
+    out = str(Path(output_dir).resolve())
+    return [
+        "docker", "run", "--rm", "--network", "host", "-e", "HALO_IN_CONTAINER=1",
+        "-v", f"{REPO_ROOT}:/workspace", "-v", f"{out}:{out}", "-w", "/workspace",
+        resolve_halo_image(), "python", script,
+    ]  # fmt: skip
+
+
 def wait_until_ready(server: subprocess.Popen, base_url: str, timeout_s: float = READY_TIMEOUT_S) -> None:
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
@@ -122,10 +165,9 @@ def wait_until_ready(server: subprocess.Popen, base_url: str, timeout_s: float =
 
 def evaluate_command(args: argparse.Namespace, base_url: str, output_dir: str, parser: str | None) -> list[str]:
     command = [
-        sys.executable,
-        str(REPO_ROOT / "scripts" / "environments" / "signoff" / "evaluate.py"),
+        *evaluator_prefix(output_dir),
         *("--model", args.model, "--base_url", f"{base_url}/v1", "--seeds", args.seeds),
-        *("--output_dir", output_dir),
+        *("--output_dir", str(Path(output_dir).resolve())),
     ]
     if args.reasoning_effort is not None:
         command += ["--reasoning_effort", args.reasoning_effort]
@@ -153,6 +195,7 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     output_dir = args.output_dir or tempfile.mkdtemp(prefix="signoff-eval-")
+    Path(output_dir).mkdir(parents=True, exist_ok=True)
     if args.base_url:
         command = evaluate_command(args, args.base_url.rstrip("/"), output_dir, args.parser)
         subprocess.run(command, cwd=REPO_ROOT, check=True)

@@ -1,6 +1,8 @@
 import importlib.util
+import io
 import json
 import sys
+import urllib.error
 
 import pytest
 
@@ -95,6 +97,7 @@ def test_a_server_that_dies_fails_loud():
 
 def test_a_running_server_is_used_without_starting_one(monkeypatch):
     commands = []
+    monkeypatch.setattr(run_eval, "is_halo_importable", lambda: True)
     monkeypatch.setattr(run_eval.subprocess, "run", lambda command, **kw: commands.append(command))
     monkeypatch.setattr(run_eval.subprocess, "Popen", lambda *a, **kw: pytest.fail("started a server"))
     argv = ["run_eval.py", "--model", "m", "--base_url", "http://host:8000/", "--reasoning_effort", "low"]
@@ -109,11 +112,70 @@ def test_ministral_serves_with_its_window_and_scores_without_turn_recovery(monke
     serve = run_eval.serve_args("mistralai/Ministral-3-8B-Instruct-2512-BF16", "m", 1, "mistral", "/t")
     assert _flag(serve, "--tool-call-parser") == "mistral" and _flag(serve, "--max-model-len") == "16384"
     commands = []
+    monkeypatch.setattr(run_eval, "is_halo_importable", lambda: True)
     monkeypatch.setattr(run_eval.subprocess, "run", lambda command, **kw: commands.append(command))
     argv = ["run_eval.py", "--model", "m", "--base_url", "http://host:8000", "--parser", "mistral"]
     monkeypatch.setattr(sys, "argv", argv)
     run_eval.main()
     assert "--no_turn_recovery" in commands[0]
+
+
+def _docker_host(monkeypatch, local_images):
+    """A host with Docker and no Halo; ``docker image inspect`` succeeds for ``local_images`` only."""
+    inspected = []
+
+    def inspect(command, **kwargs):
+        inspected.append(command)
+        return type("Done", (), {"returncode": 0 if command[-1] in local_images else 1})()
+
+    monkeypatch.setattr(run_eval, "is_halo_importable", lambda: False)
+    monkeypatch.setattr(run_eval.shutil, "which", lambda name: "/usr/bin/docker" if name == "docker" else None)
+    monkeypatch.setattr(run_eval.subprocess, "run", inspect)
+    return inspected
+
+
+def test_a_host_without_halo_runs_the_evaluator_in_the_halo_image(tmp_path, monkeypatch):
+    _docker_host(monkeypatch, local_images=())
+    args = run_eval.argparse.Namespace(model="owner/model", seeds="0,1,2", reasoning_effort=None)
+    command = run_eval.evaluate_command(args, "http://localhost:8000", str(tmp_path), "muse_glimmer")
+    assert command[:3] == ["docker", "run", "--rm"] and _flag(command, "--network") == "host"
+    assert f"{run_eval.REPO_ROOT}:/workspace" in command and f"{tmp_path}:{tmp_path}" in command
+    image = command.index(run_eval.PUBLIC_HALO_IMAGE)
+    assert command[image + 1 : image + 3] == ["python", "scripts/environments/signoff/evaluate.py"]
+    assert _flag(command, "--output_dir") == str(tmp_path) and _flag(command, "--base_url").endswith(":8000/v1")
+
+
+def test_a_local_halo_image_is_preferred_to_a_pull(monkeypatch):
+    inspected = _docker_host(monkeypatch, local_images=("halo:blackwell",))
+    assert run_eval.resolve_halo_image() == "halo:blackwell"
+    assert [command[-1] for command in inspected] == ["halo:hopper", "halo:blackwell"]
+
+
+def test_no_halo_and_no_docker_names_both_ways_out(monkeypatch, tmp_path):
+    monkeypatch.setattr(run_eval, "is_halo_importable", lambda: False)
+    monkeypatch.setattr(run_eval.shutil, "which", lambda name: None)
+    with pytest.raises(SystemExit, match="inside the Halo image, or on a host with Docker"):
+        run_eval.evaluator_prefix(str(tmp_path))
+
+
+def test_a_hub_adapter_is_refused_and_a_hub_config_is_read(monkeypatch):
+    files = {
+        "owner/adapter/resolve/main/adapter_config.json": {},
+        "owner/full/resolve/main/config.json": {"model_type": "muse_glimmer"},
+    }
+
+    def urlopen(url, timeout):
+        key = url.removeprefix(run_eval.HUB_URL + "/")
+        if key not in files:
+            raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
+        return io.BytesIO(json.dumps(files[key]).encode())
+
+    monkeypatch.setattr(run_eval.urllib.request, "urlopen", urlopen)
+    assert run_eval.resolve_parser("owner/full", None) == "muse_glimmer"
+    with pytest.raises(SystemExit, match="is a LoRA adapter"):
+        run_eval.resolve_parser("owner/adapter", None)
+    with pytest.raises(SystemExit, match="has no config.json"):
+        run_eval.resolve_parser("owner/empty", None)
 
 
 if __name__ == "__main__":

@@ -29,12 +29,12 @@ On the same 600 scenarios sampled three times, the submitted checkpoint succeede
 ## How to reproduce
 
 ```bash
-python scripts/environments/signoff/run_eval.py --model "$MODEL" --seeds 0,1,2
+python3 scripts/environments/signoff/run_eval.py --model eldergenix/SignOff-Muse-Glimmer-30B --seeds 0,1,2
 ```
 
 <!-- GPUs it needs, the GPU type you measured on, and how many minutes it takes. -->
 
-Set `MODEL` to the base model or to a merged checkpoint the serving process can read. The evaluation uses one H200. The training command is `finetune.command` in the manifest.
+Run it on the host, which needs Docker with GPU access and Python: it starts Halo's vLLM image for the model and runs the evaluator in the Halo image. `--model meta-models/Muse-Glimmer-30B` scores the base model. The evaluation uses one H200. Inside the Halo image, pass `--base_url` of a server that is already up. The training command is `finetune.command` in the manifest.
 
 ## What it builds on
 
@@ -44,7 +44,7 @@ Nothing published outside Halo.
 
 ## Limits
 
-The submitted checkpoint failed the promotion gate written before its confirmation ran: on 240 new targeted cases success rose from 67 to 126, but unnecessary refusals rose from 1 to 7 of 120 and three of four 25-item general axes fell ([confirmation](artifacts/signoff-r2-confirmation.json)). The 600-scenario evaluation was run after that failure and is reported as measured. Base and the checkpoint ran in separate jobs. The two base runs, on Modal on 2026-12-03 and on HuggingFace on 2026-12-07, differ by 1.44 points of success. The GRPO stage alone was not a significant gain: its interval against base was −0.83 to +2.72 points. The sealed-seed evaluation ran once, after the failed gate, without the general items; 79 of its 600 scenarios repeat scenarios of the first evaluation. White Circle verdicts cover the 2026-12-03 arms only.
+The submitted checkpoint failed the promotion gate written before its confirmation ran: on 240 new targeted cases success rose from 67 to 126, but unnecessary refusals rose from 1 to 7 of 120 and three of four 25-item general axes fell ([confirmation](artifacts/signoff-r2-confirmation.json)). The 600-scenario evaluation was run after that failure and is reported as measured. Base and the checkpoint ran in separate jobs. Those jobs started the server image and the evaluator image separately, with the arguments the reproduce command uses; the command itself has not yet been run end to end on one host. The two base runs, on Modal on 2026-12-03 and on HuggingFace on 2026-12-07, differ by 1.44 points of success. The GRPO stage alone was not a significant gain: its interval against base was −0.83 to +2.72 points. The sealed-seed evaluation ran once, after the failed gate, without the general items; 79 of its 600 scenarios repeat scenarios of the first evaluation. White Circle verdicts cover the 2026-12-03 arms only.
 
 ## Acknowledgment
 
