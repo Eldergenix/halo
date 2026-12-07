@@ -1,6 +1,6 @@
 {
  "date": "2026-12-06",
- "status": "Training set built. The single training run was cut off by a Modal workspace pause at optimizer step 65 of 139 and saved no adapter. No confirmation has run. No result exists for this round.",
+ "status": "Design record, written before any round-2 result. The Modal training run was cut off at optimizer step 65 of 139 and saved no adapter; training and confirmation then ran on HuggingFace Jobs under protocol amendment 3. Results: competition/artifacts/signoff-r2-confirmation.json.",
  "protocol_sha256": "45e5945604c643f342c0602c0611897f3190f62d370d813bbb9ca9f5dc27a80e",
  "protocol": {
   "name": "Round 2: decisions that carry the locked checkpoint's own reasoning",
