@@ -125,15 +125,15 @@ optimization:
 # 5. Post-training tracks                                                                         (ft-* only)
 # ------------------------------------------------------------------------------------------------------------
 finetune:
-  checkpoint: ""        # HuggingFace repo with your checkpoint or adapter. Private while you work;
+  checkpoint: "https://huggingface.co/eldergenix/SignOff-Muse-Glimmer-30B"        # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
   recipe: "examples/sft/signoff/muse-glimmer-30b-signoff-decisions-lora.yaml"            # path of the Halo config you trained with
   command: "HF_NAMESPACE=eldergenix bash examples/sft/signoff/launch_decisions_on_hf.sh <dir with train.jsonl and data-receipt.json> glimmer-20261203-1115/checkpoint-10 --run"           # the training command you ran. Its seed goes in result.seed.
-  dataset: ""           # where your FULL training dataset is, on HuggingFace
+  dataset: "https://huggingface.co/datasets/eldergenix/signoff-data"           # where your FULL training dataset is, on HuggingFace
   dataset_code: "scripts/environments/signoff/decision_rows.py"      # path of the code that generated it
   generated_with: ["Modal: meta-models/Muse-Glimmer-30B with this submission's env-GRPO step-10 adapter"]    # models that generated the data, each as "<service>: <model>"
   eval_command: 'python scripts/environments/signoff/run_eval.py --model "$MODEL" --seeds 0,1,2'
-  eval_data: ""         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
+  eval_data: "https://huggingface.co/datasets/eldergenix/signoff-data"         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
   post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
