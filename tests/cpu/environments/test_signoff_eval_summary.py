@@ -55,6 +55,11 @@ def test_eval_rows_and_the_eval_env_command(tmp_path):
     dev = tmp_path / "dev.jsonl"
     evaluate.write_eval_rows(dev, 3, "dev")
     assert all(json.loads(line)["id"].startswith("dev-") for line in dev.read_text().splitlines())
+    sealed = tmp_path / "sealed.jsonl"
+    evaluate.write_eval_rows(sealed, 3, "fresh", evaluate.SEALED_SEED)
+    sealed_ids = [json.loads(line)["id"] for line in sealed.read_text().splitlines()]
+    assert sealed_ids == [f"fresh-{evaluate.SEALED_SEED}-{index}" for index in range(3)]
+    assert evaluate.SEALED_SEED != evaluate.EVAL_SEED
     args = type(
         "Args",
         (),

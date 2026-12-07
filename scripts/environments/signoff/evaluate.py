@@ -18,7 +18,7 @@ from pathlib import Path
 
 from halo.environments.tasks.signoff.environment import env_kwargs_args
 from halo.environments.tasks.signoff.eval_summary import grade_saved_episode, read_saved_episodes, summarize_runs
-from halo.environments.tasks.signoff.generator import build_scenarios, to_dataset_row
+from halo.environments.tasks.signoff.generator import SEALED_SEED, build_scenarios, to_dataset_row
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 EVAL_SEED = 1
@@ -27,9 +27,9 @@ TEMPERATURE = 0.7
 TOP_P = 0.95
 
 
-def write_eval_rows(path: Path, num_items: int, split: str = "eval") -> None:
+def write_eval_rows(path: Path, num_items: int, split: str = "eval", seed: int = EVAL_SEED) -> None:
     with path.open("w") as fh:
-        for scenario in build_scenarios(split, EVAL_SEED, num_items):
+        for scenario in build_scenarios(split, seed, num_items, unseal=seed == SEALED_SEED):
             fh.write(
                 json.dumps(to_dataset_row(scenario) | {"id": scenario["id"], "family": scenario["family"]}) + "\n"
             )
@@ -84,6 +84,12 @@ def parse_args() -> argparse.Namespace:
         choices=("eval", "dev", "fresh"),
         help="Items to score: eval for results, dev for model selection (the G1 bake-off), fresh for held-out checks.",
     )
+    p.add_argument(
+        "--sealed",
+        action="store_true",
+        help="Score the split under the sealed seed in place of the eval seed: the final check, on items nothing "
+        "was selected or tuned on.",
+    )
     p.add_argument("--max_workers", type=int, default=32, help="Concurrent episodes.")
     p.add_argument("--output_dir", default=None, help="Where to write data, trajectories and the report.")
     p.add_argument(
@@ -106,13 +112,14 @@ def main() -> None:
     out = Path(args.output_dir or tempfile.mkdtemp(prefix="signoff-eval-"))
     out.mkdir(parents=True, exist_ok=True)
     data_path = out / "eval.jsonl"
-    write_eval_rows(data_path, args.num_items, args.split)
+    scenario_seed = SEALED_SEED if args.sealed else EVAL_SEED
+    write_eval_rows(data_path, args.num_items, args.split, scenario_seed)
     runs = {}
     for seed in (int(s) for s in args.seeds.split(",")):
         trajectory_path = out / f"trajectories-seed{seed}.jsonl"
         subprocess.run(build_eval_env_command(args, data_path, trajectory_path), cwd=REPO_ROOT, check=True)
         runs[seed] = read_graded_episodes(trajectory_path)
-    report = {"model": args.model, "split": args.split, "eval_seed": EVAL_SEED, "temperature": TEMPERATURE}
+    report = {"model": args.model, "split": args.split, "eval_seed": scenario_seed, "temperature": TEMPERATURE}
     report["top_p"] = TOP_P
     report["reasoning_effort"] = args.reasoning_effort
     report |= summarize_runs(runs)
