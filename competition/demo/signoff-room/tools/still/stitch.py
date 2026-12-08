@@ -87,7 +87,7 @@ def main(tiles_dir: Path, out: Path) -> None:
     picture *= (t * t * (3.0 - 2.0 * t))[..., None]
 
     Image.fromarray((to_srgb(picture) * 255.0 + 0.5).astype(np.uint8)).save(out, optimize=True)
-    print(f"{out}: {frame_w} x {frame_h}")
+    print(f"{out}: {frame_w} x {frame_h}")  # noqa: T201 - CLI output
 
 
 if __name__ == "__main__":
