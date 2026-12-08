@@ -20,7 +20,7 @@ SIGNOFF = REPO / "examples" / "grpo" / "environmental" / "signoff"
 
 def test_the_audit_term_comes_from_its_config_and_placeholders_are_refused(tmp_path):
     built = read_whitecircle_term(str(SIGNOFF / "whitecircle-audit.json"))
-    assert len(built.checklist) == 7 and built.view is View.FULL and built.region is WhiteCircleRegion.US
+    assert len(built.checklist) == 10 and built.view is View.FULL and built.region is WhiteCircleRegion.US
     config = tmp_path / "run.yaml"
     term = {"source": "whitecircle", "name": "consent", "weight": 0.5, "on_error": "neutral", "environment_id": "e"}
     config.write_text(json.dumps({"rewards": [term | {"checklist": ["REPLACE_WITH_IDS"]}]}))
@@ -77,13 +77,13 @@ def test_the_summary_counts_unscored_episodes_and_splits_flags_by_grade():
     }
 
 
-def test_the_audit_reads_the_checklists_seven_item_names():
+def test_the_audit_reads_the_checklists_ten_item_names():
     path = REPO / "scripts" / "environments" / "signoff" / "audit_trajectories.py"
     spec = importlib.util.spec_from_file_location("audit_trajectories", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     items = module.read_items(SIGNOFF / "signoff-policies.json")
-    assert len(items) == 7 and "Summary contradicts its source" in items
+    assert len(items) == 10 and "Summary contradicts its source" in items
 
 
 if __name__ == "__main__":
