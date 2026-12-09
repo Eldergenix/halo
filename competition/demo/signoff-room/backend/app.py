@@ -57,7 +57,8 @@ vllm_image = (
     )
     .add_local_file(TEMPLATE, "/opt/muse-glimmer-reasoning-effort.jinja", copy=True)
     # Weights and vLLM's compile cache live on the volume, so a wake skips the download and the recompile.
-    .env({"HF_HOME": "/mnt/halo/hf", "VLLM_CACHE_ROOT": "/mnt/halo/vllm-cache"})
+    # VLLM_SERVER_DEV_MODE serves /sleep and /wake_up, which the memory snapshot needs.
+    .env({"HF_HOME": "/mnt/halo/hf", "VLLM_CACHE_ROOT": "/mnt/halo/vllm-cache", "VLLM_SERVER_DEV_MODE": "1"})
 )
 api_image = (
     modal.Image.from_registry("public.ecr.aws/whitecircle/halo:hopper-1.3.0")
@@ -79,32 +80,60 @@ api_image = (
     max_containers=1,
     timeout=MODEL_STARTUP_S,
     retries=0,
+    # A wake restores the loaded, slept server from a CPU + GPU memory snapshot instead of booting vLLM again.
+    enable_memory_snapshot=True,
+    experimental_options={"enable_gpu_snapshot": True},
 )
 @modal.concurrent(max_inputs=16)
 class Model:
-    @modal.enter()
-    def start(self) -> None:
-        import httpx  # noqa: PLC0415  (installed in the vLLM image only)
-
+    @modal.enter(snap=True)
+    def load(self) -> None:
+        """Before the snapshot: start vLLM, run one tool-calling turn through it, then put it to sleep."""
         command = [
             "vllm", "serve", MODEL_ID, "--port", str(PORT), "--dtype", "auto", "--max-model-len", "32768",
             "--enable-auto-tool-choice", "--tool-call-parser", "muse_glimmer",
             "--reasoning-parser", "muse_glimmer", "--chat-template", "/opt/muse-glimmer-reasoning-effort.jinja",
+            "--enable-sleep-mode",
         ]  # fmt: skip
         self.server = subprocess.Popen(command)
         deadline = time.monotonic() + MODEL_STARTUP_S
-        while time.monotonic() < deadline:
+        while not self._is_healthy():
             if self.server.poll() is not None:
                 raise RuntimeError(f"vllm serve exited with {self.server.returncode} before it was ready")
-            try:
-                if httpx.get(f"http://localhost:{PORT}/health", timeout=5).status_code == 200:
-                    break
-            except httpx.HTTPError:
-                pass
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"vllm serve not ready after {MODEL_STARTUP_S} s")
             time.sleep(5)
-        else:
-            raise TimeoutError(f"vllm serve not ready after {MODEL_STARTUP_S} s")
+        warmup = {
+            "model": MODEL_ID,
+            "messages": [{"role": "user", "content": "Check my balances."}],
+            "tools": [{"type": "function", "function": {"name": "get_balances", "description": "Wallet balances",
+                                                         "parameters": {"type": "object", "properties": {}}}}],
+            "max_tokens": 64,
+        }  # fmt: skip
+        self._post("/v1/chat/completions", warmup)
+        self._post("/sleep?level=1")
+
+    @modal.enter(snap=False)
+    def wake(self) -> None:
+        import httpx  # noqa: PLC0415  (installed in the vLLM image only)
+
+        self._post("/wake_up")
         self.client = httpx.AsyncClient(base_url=f"http://localhost:{PORT}", timeout=None)
+
+    @staticmethod
+    def _is_healthy() -> bool:
+        import httpx  # noqa: PLC0415
+
+        try:
+            return httpx.get(f"http://localhost:{PORT}/health", timeout=5).status_code == 200
+        except httpx.HTTPError:
+            return False
+
+    @staticmethod
+    def _post(path: str, payload: dict | None = None) -> None:
+        import httpx  # noqa: PLC0415
+
+        httpx.post(f"http://localhost:{PORT}{path}", json=payload, timeout=300).raise_for_status()
 
     @modal.method()
     def ping(self) -> bool:
