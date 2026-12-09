@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { API_BASE, checkHealth, fetchTask, sendTurn, type Approval, type Health, type TurnInput } from "./client";
+import { API_BASE, checkHealth, fetchTask, sendTurn, warmModel, type Approval, type Health, type TurnInput } from "./client";
 import "./terminal.css";
 
 type Line = { kind: "sys" | "user" | "agent" | "tool" | "warn" | "ask"; text: string };
@@ -39,6 +39,8 @@ function describeHealth(h: Health): Line {
       return { kind: "sys", text: "model endpoint: live" };
     case "waking":
       return { kind: "warn", text: "model endpoint: waking from sleep, the first answer can take a few minutes" };
+    case "asleep":
+      return { kind: "sys", text: "model endpoint: asleep; opening the laptop wakes it" };
     case "unconfigured":
       return { kind: "warn", text: "model endpoint: not connected on this page yet; the room and terminal are a preview" };
     default:
@@ -62,6 +64,11 @@ function approvalLines(approvals: Approval[]): Line[] {
   return out;
 }
 
+function formatElapsed(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
 export function Terminal({ active, onExit }: { active: boolean; onExit: () => void }) {
   const [lines, setLines] = useState<Line[]>(BANNER);
   const [input, setInput] = useState("");
@@ -72,6 +79,40 @@ export function Terminal({ active, onExit }: { active: boolean; onExit: () => vo
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const push = useCallback((...next: Line[]) => setLines((prev) => [...prev, ...next]), []);
+  const [wakingSince, setWakingSince] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const warmed = useRef(false);
+
+  // Opening the laptop starts the GPU's startup, so the boot runs while the person reads and picks a task.
+  useEffect(() => {
+    if (!active || warmed.current || !API_BASE) return;
+    warmed.current = true;
+    void warmModel().then((h) => {
+      if (h.state === "waking") {
+        setWakingSince(Date.now());
+        push({ kind: "sys", text: "Waking the model on its GPU. Type `task` to pick a task while it starts." });
+      } else if (h.state === "down") {
+        push(describeHealth(h));
+      }
+    });
+  }, [active, push]);
+
+  useEffect(() => {
+    if (wakingSince === null) return;
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    const poll = setInterval(() => {
+      void checkHealth().then((h) => {
+        if (h.state === "live") {
+          setWakingSince(null);
+          push({ kind: "sys", text: "model endpoint: live" });
+        }
+      });
+    }, 10000);
+    return () => {
+      clearInterval(tick);
+      clearInterval(poll);
+    };
+  }, [wakingSince, push]);
 
   useEffect(() => {
     if (active) inputRef.current?.focus({ preventScroll: true });
@@ -208,6 +249,11 @@ export function Terminal({ active, onExit }: { active: boolean; onExit: () => vo
             {l.text}
           </div>
         ))}
+        {wakingSince !== null ? (
+          <div className="ln sys">
+            <span className="spin" /> model starting · {formatElapsed(now - wakingSince)}
+          </div>
+        ) : null}
         {phase === "busy" ? (
           <div className="ln sys">
             <span className="spin" /> working

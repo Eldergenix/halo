@@ -31,7 +31,7 @@ export type TurnInput =
 
 export const API_BASE = (import.meta.env.VITE_SIGNOFF_API as string | undefined)?.replace(/\/+$/, "") ?? "";
 
-export type Health = { state: "unconfigured" | "live" | "waking" | "down"; detail?: string };
+export type Health = { state: "unconfigured" | "live" | "waking" | "asleep" | "down"; detail?: string };
 
 export async function checkHealth(signal?: AbortSignal): Promise<Health> {
   if (!API_BASE) return { state: "unconfigured" };
@@ -41,7 +41,21 @@ export async function checkHealth(signal?: AbortSignal): Promise<Health> {
     const body = (await res.json()) as { model?: string };
     if (body.model === "live") return { state: "live" };
     if (body.model === "waking") return { state: "waking" };
+    if (body.model === "asleep") return { state: "asleep" };
     return { state: "down", detail: body.model };
+  } catch (err) {
+    return { state: "down", detail: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/** Starts the model's startup ahead of the first turn. Resolves to the state the backend reports. */
+export async function warmModel(signal?: AbortSignal): Promise<Health> {
+  if (!API_BASE) return { state: "unconfigured" };
+  try {
+    const res = await fetch(`${API_BASE}/warm`, { method: "POST", signal });
+    if (!res.ok) return { state: "down", detail: `HTTP ${res.status}` };
+    const body = (await res.json()) as { model?: string };
+    return body.model === "live" ? { state: "live" } : { state: "waking" };
   } catch (err) {
     return { state: "down", detail: err instanceof Error ? err.message : String(err) };
   }

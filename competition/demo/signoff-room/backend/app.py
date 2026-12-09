@@ -4,7 +4,7 @@
 
 `Model` serves eldergenix/SignOff-Muse-Glimmer-30B with vLLM as modal_eval.py does (Halo's vLLM image, the engine's
 muse_glimmer parsers, Halo's Glimmer chat template), reachable only through Modal calls, and sleeps after
-MODEL_IDLE_S. `api` is the public ASGI app: GET /health, GET /task, POST /turn (server-sent events), the contract in
+MODEL_IDLE_S. `api` is the public ASGI app: GET /health, POST /warm, GET /task, POST /turn (server-sent events), the contract in
 src/terminal/client.ts. It runs agent.py on Halo's trainer image with this repository's committed tree.
 """
 
@@ -56,7 +56,8 @@ vllm_image = (
         f"python3 -m pip install --no-cache-dir --break-system-packages modal=={modal.__version__} httpx",
     )
     .add_local_file(TEMPLATE, "/opt/muse-glimmer-reasoning-effort.jinja", copy=True)
-    .env({"HF_HOME": "/mnt/halo/hf"})
+    # Weights and vLLM's compile cache live on the volume, so a wake skips the download and the recompile.
+    .env({"HF_HOME": "/mnt/halo/hf", "VLLM_CACHE_ROOT": "/mnt/halo/vllm-cache"})
 )
 api_image = (
     modal.Image.from_registry("public.ecr.aws/whitecircle/halo:hopper-1.3.0")
@@ -106,6 +107,11 @@ class Model:
         self.client = httpx.AsyncClient(base_url=f"http://localhost:{PORT}", timeout=None)
 
     @modal.method()
+    def ping(self) -> bool:
+        """Returns once the server is up: a call wakes a sleeping container and waits through its startup."""
+        return True
+
+    @modal.method()
     async def chat(self, payload: dict):
         """Stream one chat completion from the local server, one decoded chunk per yield."""
         async with self.client.stream("POST", "/v1/chat/completions", json=payload | {"model": MODEL_ID}) as res:
@@ -131,7 +137,7 @@ def api():
     from fastapi.responses import StreamingResponse  # noqa: PLC0415
 
     model = Model()
-    state = {"last_answer": 0.0}
+    state = {"last_answer": 0.0, "warming": None}
 
     async def stream_chat(payload: dict):
         async for chunk in model.chat.remote_gen.aio(payload):
@@ -169,9 +175,33 @@ def api():
         recent.append(now)
         return True
 
+    def is_live() -> bool:
+        return time.time() - state["last_answer"] < MODEL_IDLE_S
+
+    async def wake() -> None:
+        try:
+            await model.ping.remote.aio()
+            state["last_answer"] = time.time()
+        finally:
+            state["warming"] = None
+
     @web.get("/health")
     async def health():
-        return {"model": "live" if time.time() - state["last_answer"] < MODEL_IDLE_S else "waking"}
+        if is_live():
+            return {"model": "live"}
+        return {"model": "waking" if state["warming"] is not None else "asleep"}
+
+    @web.post("/warm")
+    async def warm(request: Request):
+        """Start the model's startup ahead of the first turn; opening the laptop calls it."""
+        ip = request.headers.get("x-forwarded-for", request.client.host if request.client else "?").split(",")[0]
+        if is_live():
+            return {"model": "live"}
+        if state["warming"] is None:
+            if not admit(ip.strip()):
+                raise HTTPException(429, "rate limit")
+            state["warming"] = asyncio.create_task(wake())
+        return {"model": "waking"}
 
     @web.get("/task")
     async def task(session_id: str | None = None):
