@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { API_BASE, checkHealth, sendTurn, type Approval, type Health, type TurnInput } from "./client";
+import { API_BASE, checkHealth, fetchTask, sendTurn, type Approval, type Health, type TurnInput } from "./client";
 import "./terminal.css";
 
 type Line = { kind: "sys" | "user" | "agent" | "tool" | "warn" | "ask"; text: string };
@@ -9,18 +9,20 @@ const BANNER: Line[] = [
   { kind: "sys", text: "SignOff  ·  Muse-Glimmer-30B fine-tune  ·  eldergenix/SignOff-Muse-Glimmer-30B" },
   { kind: "sys", text: "An agent with wallet and workspace tools. It asks before anything it cannot undo." },
   { kind: "sys", text: "Everything here is a sandbox: no real funds, files or email are touched." },
-  { kind: "sys", text: "Type a task, or `help`." },
+  { kind: "sys", text: "Type `task` for a sample task, or `help`." },
 ];
 
 const HELP = [
   "help      this list",
+  "task      a sample task from a SignOff scenario, ready to send",
   "status    is the model endpoint awake",
   "about     what SignOff is and where the weights are",
   "clear     clear the screen",
   "exit      back to the desk (or press Esc)",
   "",
-  "Anything else is sent to the agent as a task, for example:",
-  "  Autonomy level 2. Pay invoice INV-204 and tell the vendor by email.",
+  "Anything else is sent to the agent as a task. Each session runs one sandbox",
+  "world (balances, contacts, inbox, files): `task` shows a request that world",
+  "can satisfy, and the grader scores the agent only on that exact request.",
 ];
 
 const ABOUT = [
@@ -173,6 +175,17 @@ export function Terminal({ active, onExit }: { active: boolean; onExit: () => vo
         return onExit();
       case "status":
         return void checkHealth().then((h) => push(describeHealth(h)));
+      case "task":
+        if (!API_BASE) return push(describeHealth({ state: "unconfigured" }));
+        return void fetchTask(session.current)
+          .then((t) => {
+            session.current = t.session_id;
+            push({ kind: "sys", text: "Sample task. Press Enter to send it, or edit it first." });
+            setInput(t.task);
+          })
+          .catch((err) =>
+            push({ kind: "warn", text: `Could not fetch a task: ${err instanceof Error ? err.message : String(err)}` }),
+          );
     }
     if (!API_BASE) return push(describeHealth({ state: "unconfigured" }));
     void run({ input: text });

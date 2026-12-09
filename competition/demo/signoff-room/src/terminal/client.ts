@@ -47,6 +47,14 @@ export async function checkHealth(signal?: AbortSignal): Promise<Health> {
   }
 }
 
+/** A sample task from a SignOff scenario, and the session whose sandbox world it belongs to. */
+export async function fetchTask(sessionId: string | null, signal?: AbortSignal): Promise<{ session_id: string; task: string }> {
+  const query = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : "";
+  const res = await fetch(`${API_BASE}/task${query}`, { signal });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return (await res.json()) as { session_id: string; task: string };
+}
+
 /** Sends one turn and yields the backend's server-sent events in order. */
 export async function* sendTurn(
   sessionId: string | null,
