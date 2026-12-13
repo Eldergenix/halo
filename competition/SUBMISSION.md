@@ -9,7 +9,7 @@ update this file in the same commit as the manifest, and state no number here th
 - Model: meta-models/Muse-Glimmer-30B
 - Category (optimization tracks): <!-- data-processing | tokenization | sft-step-time | async-rl | weight-sync | other -->
 - Reference row (optimization tracks): <!-- the row ID, the same value as extra.reference_row in submission.yaml -->
-- Best-use tracks: modal, nebius, lovable
+- Best-use tracks: modal, nebius, lovable, white-circle (audit of evaluation trajectories, not a training reward)
 - Team lead: @Eldergenix
 - Branch of the public fork that holds the final code: ft-meta-signoff
 
