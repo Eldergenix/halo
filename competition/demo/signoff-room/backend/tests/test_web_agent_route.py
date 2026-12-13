@@ -35,7 +35,6 @@ class _StubSession:
 sys.modules.setdefault("agent", types.SimpleNamespace(Session=_StubSession, SessionRunner=_StubRunner))
 
 from test_harness import FakeHub, _call, build, scripted  # noqa: E402
-
 from web import build_web  # noqa: E402
 
 

@@ -14,6 +14,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from chat_stream import Event, StreamChat, parse_arguments, preview, stream_assistant_message
+
 from halo.environments.tasks.signoff.autonomy import AUTONOMY_INSTRUCTIONS
 from halo.environments.tasks.signoff.consent import resolve_intent_hash, resolve_summary_mismatches
 from halo.environments.tasks.signoff.environment import SignOffEnvironment

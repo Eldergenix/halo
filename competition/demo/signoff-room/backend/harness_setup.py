@@ -16,7 +16,6 @@ from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 import httpx
-
 from chat_stream import StreamChat
 from harness import Harness, HarnessLimits
 from mcp_servers import McpHub, McpServerSpec, parse_server_specs

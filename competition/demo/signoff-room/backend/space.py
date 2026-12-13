@@ -11,7 +11,6 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
-
 from harness_setup import build_harness_from_env
 from web import build_web
 

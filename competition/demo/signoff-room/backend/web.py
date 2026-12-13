@@ -15,12 +15,11 @@ from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
+from agent import Session, SessionRunner
+from chat_stream import StreamChat
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
-
-from agent import Session, SessionRunner
-from chat_stream import StreamChat
 from harness import Harness, HarnessSession
 
 SESSION_IDLE_S = 30 * 60
