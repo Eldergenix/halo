@@ -62,7 +62,12 @@ def deploy_endpoint(api: HfApi, args: argparse.Namespace) -> None:
         if exc.response is None or exc.response.status_code != 404:
             raise
         endpoint = api.create_inference_endpoint(
-            args.name, namespace=args.namespace, region=args.region, type="authenticated", **settings
+            args.name,
+            namespace=args.namespace,
+            vendor=args.vendor,
+            region=args.region,
+            type="authenticated",
+            **settings,
         )
     print(f"{endpoint.name}: {endpoint.status}; first boot downloads ~60 GB of weights")  # noqa: T201 - CLI output
     endpoint.wait(timeout=args.wait_minutes * 60)
@@ -100,8 +105,10 @@ def main() -> None:
     endpoint = sub.add_parser("endpoint")
     endpoint.add_argument("--namespace", required=True)
     endpoint.add_argument("--name", default="signoff-room")
-    endpoint.add_argument("--region", default="us")
-    endpoint.add_argument("--instance-type", default="nvidia-h200")
+    endpoint.add_argument("--vendor", default="aws")
+    endpoint.add_argument("--region", default="us-east-1")
+    # A dense 30B in bf16 is 60 GB, so one 80 GB A100 holds it with room for a 32k-token KV cache.
+    endpoint.add_argument("--instance-type", default="nvidia-a100")
     endpoint.add_argument("--instance-size", default="x1")
     endpoint.add_argument("--idle-minutes", type=int, default=15)
     endpoint.add_argument("--wait-minutes", type=int, default=40)

@@ -19,6 +19,8 @@ MODEL_IDLE_S = 15 * 60
 # The endpoint's proxy holds a request for at most this long while a replica starts, then answers 503.
 SCALE_UP_WAIT_S = 600
 MODEL_STARTUP_S = 30 * 60
+# One A100 80GB at $2.50/h: four GPU-hours is $10 a day.
+DAILY_GPU_S = 4 * 3600
 
 ENDPOINT_URL = os.environ["ENDPOINT_URL"].rstrip("/")
 HEADERS = {"authorization": f"Bearer {os.environ['HF_TOKEN']}", "x-scale-up-timeout": str(SCALE_UP_WAIT_S)}
@@ -55,4 +57,4 @@ async def wake_model() -> None:
     raise TimeoutError(f"the endpoint did not answer /health within {MODEL_STARTUP_S} s")
 
 
-app = build_web(stream_chat, wake_model, MODEL_ID, MODEL_IDLE_S)
+app = build_web(stream_chat, wake_model, MODEL_ID, MODEL_IDLE_S, DAILY_GPU_S)

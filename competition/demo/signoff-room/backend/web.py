@@ -6,6 +6,7 @@ serve the same app.
 """
 
 import asyncio
+import datetime as dt
 import json
 import random
 import time
@@ -23,6 +24,67 @@ HEARTBEAT_S = 15
 # Spend guards: a cap on turns per visitor and per hour across everyone.
 TURNS_PER_IP_PER_10_MIN = 30
 TURNS_PER_HOUR = 300
+RESTING = "resting: today's GPU budget is used up, back at 00:00 UTC"
+
+
+def _utc_midnight(now: float) -> float:
+    day = dt.datetime.fromtimestamp(now, dt.UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    return day.timestamp()
+
+
+class GpuBudget:
+    """The model's billed GPU time per UTC day, estimated from the API's side: an awake stretch runs from the first
+    call that wakes the model until ``idle_s`` after its last answer, which is when the host scales it to zero.
+
+    The count lives in memory, so an API restart starts the day's count again."""
+
+    def __init__(self, idle_s: float, daily_s: float) -> None:
+        self.idle_s = idle_s
+        self.daily_s = daily_s
+        self.day = _utc_midnight(time.time())
+        self.spent = 0.0
+        self.since: float | None = None
+        self.last = 0.0
+        self.answered_since_wake = False
+
+    def begin(self, now: float) -> None:
+        self._roll(now)
+        if self.since is None:
+            self.since = now
+            self.answered_since_wake = False
+
+    def answered(self, now: float) -> None:
+        self.last = now
+        self.answered_since_wake = True
+
+    def failed(self, now: float) -> None:
+        """A wake that never answered: its stretch ends now rather than counting on."""
+        self._roll(now)
+        if self.since is not None and not self.answered_since_wake:
+            self.spent += now - self.since
+            self.since = None
+
+    def used(self, now: float) -> float:
+        """Seconds billed today, counting the open stretch through to its scale-down."""
+        self._roll(now)
+        if self.since is None:
+            return self.spent
+        end = max(now, self.last + self.idle_s) if self.answered_since_wake else now + self.idle_s
+        return self.spent + end - self.since
+
+    def exhausted(self, now: float) -> bool:
+        return self.used(now) >= self.daily_s
+
+    def _roll(self, now: float) -> None:
+        if self.since is not None and self.answered_since_wake and now > self.last + self.idle_s:
+            self.spent += self.last + self.idle_s - self.since
+            self.since = None
+        midnight = _utc_midnight(now)
+        if midnight != self.day:
+            self.day = midnight
+            self.spent = 0.0
+            if self.since is not None:
+                self.since = max(self.since, midnight)
 
 
 def build_web(
@@ -30,15 +92,23 @@ def build_web(
     wake_model: Callable[[], Awaitable[None]],
     model_id: str,
     idle_s: float,
+    daily_gpu_s: float,
 ) -> FastAPI:
     """``stream_chat`` streams one chat completion; ``wake_model`` returns once the model answers. ``idle_s`` is how
-    long the model stays up after its last answer."""
+    long the model stays up after its last answer; ``daily_gpu_s`` caps the GPU time the API lets it bill per UTC day."""
     state: dict[str, Any] = {"last_answer": 0.0, "warming": None}
+    budget = GpuBudget(idle_s, daily_gpu_s)
 
     async def tracked_chat(payload: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:
-        async for chunk in stream_chat(payload):
-            state["last_answer"] = time.time()
-            yield chunk
+        budget.begin(time.time())
+        try:
+            async for chunk in stream_chat(payload):
+                state["last_answer"] = time.time()
+                budget.answered(state["last_answer"])
+                yield chunk
+        except Exception:
+            budget.failed(time.time())
+            raise
 
     runner = SessionRunner(tracked_chat, model_id)
     sessions: dict[str, tuple[Session, float]] = {}
@@ -77,14 +147,21 @@ def build_web(
         return time.time() - state["last_answer"] < idle_s
 
     async def wake() -> None:
+        budget.begin(time.time())
         try:
             await wake_model()
             state["last_answer"] = time.time()
+            budget.answered(state["last_answer"])
+        except Exception:
+            budget.failed(time.time())
+            raise
         finally:
             state["warming"] = None
 
     @web.get("/health")
     async def health():
+        if budget.exhausted(time.time()):
+            return {"model": RESTING}
         if is_live():
             return {"model": "live"}
         return {"model": "waking" if state["warming"] is not None else "asleep"}
@@ -92,6 +169,8 @@ def build_web(
     @web.post("/warm")
     async def warm(request: Request):
         """Start the model's startup ahead of the first turn; opening the laptop calls it."""
+        if budget.exhausted(time.time()):
+            return {"model": RESTING}
         if is_live():
             return {"model": "live"}
         if state["warming"] is None:
@@ -110,6 +189,8 @@ def build_web(
     @web.post("/turn")
     async def turn(request: Request):
         body = await request.json()
+        if budget.exhausted(time.time()):
+            raise HTTPException(503, RESTING)
         if not admit(client_ip(request)):
             raise HTTPException(429, "rate limit")
         text, decision, answer = body.get("input"), body.get("decision"), body.get("answer")
