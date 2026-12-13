@@ -9,7 +9,7 @@ update this file in the same commit as the manifest, and state no number here th
 - Model: meta-models/Muse-Glimmer-30B
 - Category (optimization tracks): <!-- data-processing | tokenization | sft-step-time | async-rl | weight-sync | other -->
 - Reference row (optimization tracks): <!-- the row ID, the same value as extra.reference_row in submission.yaml -->
-- Best-use tracks: none yet
+- Best-use tracks: lovable
 - Team lead: @Eldergenix
 - Branch of the public fork that holds the final code: ft-meta-signoff
 
@@ -40,7 +40,7 @@ Run it on the host, which needs Docker with GPU access and Python: it starts Hal
 
 <!-- Anyone else's published work you reused, with links, or "nothing". The same entries as builds_on. -->
 
-Nothing published outside Halo.
+The Lovable demo uses two Sketchfab models under CC BY 4.0, unmodified files placed and lit in the scene: ["MacBook Neo" by Ranguel](https://sketchfab.com/3d-models/f3dd26684f114b1baffd1b0800876627) and ["Sci-Fi Table" by nenkea](https://sketchfab.com/3d-models/05de9f03e78449ad8691715f02b74839). The submission's training, data and evaluation build on nothing published outside Halo.
 
 ## Limits
 
