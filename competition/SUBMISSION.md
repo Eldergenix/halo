@@ -40,7 +40,7 @@ Run it on the host, which needs Docker with GPU access and Python: it starts Hal
 
 <!-- Anyone else's published work you reused, with links, or "nothing". The same entries as builds_on. -->
 
-The Lovable demo uses two Sketchfab models under CC BY 4.0, unmodified files placed and lit in the scene: ["MacBook Neo" by Ranguel](https://sketchfab.com/3d-models/f3dd26684f114b1baffd1b0800876627) and ["Sci-Fi Table" by nenkea](https://sketchfab.com/3d-models/05de9f03e78449ad8691715f02b74839). The submission's training, data and evaluation build on nothing published outside Halo.
+The Lovable demo uses 21 Sketchfab models under CC BY 4.0, two Khronos glTF sample models (Boom Box, CC0 1.0; Materials Variants Shoe, CC BY 4.0) and ambientCG textures (CC0 1.0); each is listed in `builds_on`, and the demo's credits panel names each author and change. The submission's training, data and evaluation build on nothing published outside Halo.
 
 ## Limits
 
