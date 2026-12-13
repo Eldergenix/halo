@@ -90,7 +90,14 @@ def deploy_space(api: HfApi, args: argparse.Namespace) -> None:
         shutil.rmtree(root / "competition")
         (root / "Dockerfile").write_bytes((HERE / "space" / "Dockerfile").read_bytes())
         (root / "README.md").write_text(SPACE_README)
-        api.create_repo(repo_id, repo_type="space", space_sdk="docker", private=args.private, exist_ok=True)
+        api.create_repo(
+            repo_id,
+            repo_type="space",
+            space_sdk="docker",
+            space_hardware=args.hardware,
+            private=args.private,
+            exist_ok=True,
+        )
         api.add_space_variable(repo_id, "ENDPOINT_URL", args.endpoint_url)
         api.add_space_secret(repo_id, "HF_TOKEN", token)
         api.upload_folder(repo_id=repo_id, repo_type="space", folder_path=stage, delete_patterns=["*"])
@@ -115,6 +122,8 @@ def main() -> None:
     space.add_argument("--name", default="signoff-room-api")
     space.add_argument("--endpoint-url", required=True)
     space.add_argument("--private", action="store_true")
+    # Docker Spaces on the free cpu-basic need HF PRO; cpu-upgrade is billed hourly instead.
+    space.add_argument("--hardware", default="cpu-basic")
     args = parser.parse_args()
     api = HfApi()
     (deploy_endpoint if args.target == "endpoint" else deploy_space)(api, args)
