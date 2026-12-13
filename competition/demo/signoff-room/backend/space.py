@@ -11,6 +11,8 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
+
+from harness_setup import build_harness_from_env
 from web import build_web
 
 MODEL_ID = "eldergenix/SignOff-Muse-Glimmer-30B"
@@ -57,4 +59,6 @@ async def wake_model() -> None:
     raise TimeoutError(f"the endpoint did not answer /health within {MODEL_STARTUP_S} s")
 
 
-app = build_web(stream_chat, wake_model, MODEL_ID, MODEL_IDLE_S, DAILY_GPU_S)
+app = build_web(
+    stream_chat, wake_model, MODEL_ID, MODEL_IDLE_S, DAILY_GPU_S, build_harness=build_harness_from_env(MODEL_ID)
+)

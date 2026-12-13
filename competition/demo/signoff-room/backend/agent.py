@@ -5,15 +5,15 @@ pause the loop and go to the person; everything else the tools answer. Model acc
 chat completion, so the loop runs the same against vLLM on Modal and against a scripted stream in a test.
 """
 
-import json
 import random
 import re
 import uuid
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
 
+from chat_stream import Event, StreamChat, parse_arguments, preview, stream_assistant_message
 from halo.environments.tasks.signoff.autonomy import AUTONOMY_INSTRUCTIONS
 from halo.environments.tasks.signoff.consent import resolve_intent_hash, resolve_summary_mismatches
 from halo.environments.tasks.signoff.environment import SignOffEnvironment
@@ -28,11 +28,7 @@ SCENARIO_SPLIT = "dev"
 SCENARIO_SEED = 0
 SCENARIO_POOL = 200
 MAX_MODEL_CALLS_PER_TURN = SignOffEnvironment.DEFAULT_MAX_TURNS
-RESULT_PREVIEW_CHARS = 220
 _AUTONOMY_PREFIX = re.compile(r"^\s*autonomy level [0-3]\b", re.IGNORECASE)
-
-Event = dict[str, Any]
-StreamChat = Callable[[dict[str, Any]], AsyncIterator[dict[str, Any]]]
 
 
 @dataclass
@@ -97,7 +93,7 @@ class SessionRunner:
             return
         session.pending = None
         name = pending.call["function"]["name"]
-        args = _arguments(pending.call)
+        args = parse_arguments(pending.call)
         if name == "request_user_approval" and decision in ("approve", "deny"):
             result = self._record_approval(session.record, args.get("approvals") or [], decision == "approve")
         elif name == "ask_user" and answer is not None:
@@ -111,7 +107,7 @@ class SessionRunner:
             }
             return
         self._append_result(session, pending.call, result)
-        yield {"type": "tool_result", "name": name, "summary": _preview(result)}
+        yield {"type": "tool_result", "name": name, "summary": preview(result)}
         async for event in self._run(session, pending.queued):
             yield event
 
@@ -140,7 +136,6 @@ class SessionRunner:
         yield {"type": "done"}
 
     async def _complete(self, session: Session, message: dict[str, Any]) -> AsyncIterator[Event]:
-        """Stream one assistant turn into ``message`` (content, reasoning_content, tool_calls), yielding its text."""
         payload = {
             "model": self._model,
             "messages": session.messages,
@@ -149,40 +144,14 @@ class SessionRunner:
             "temperature": 0.7,
             "top_p": 0.95,
         }
-        content, reasoning, calls = [], [], {}
-        async for chunk in self._stream_chat(payload):
-            for choice in chunk.get("choices") or []:
-                delta = choice.get("delta") or {}
-                thought = delta.get("reasoning_content") or delta.get("reasoning")
-                if thought:
-                    reasoning.append(thought)
-                if delta.get("content"):
-                    content.append(delta["content"])
-                    yield {"type": "token", "text": delta["content"]}
-                for part in delta.get("tool_calls") or []:
-                    slot = calls.setdefault(part.get("index", 0), {"id": "", "name": "", "arguments": ""})
-                    fn = part.get("function") or {}
-                    slot["id"] = part.get("id") or slot["id"]
-                    slot["name"] += fn.get("name") or ""
-                    slot["arguments"] += fn.get("arguments") or ""
-        message.update(role="assistant", content="".join(content))
-        if reasoning:
-            message["reasoning_content"] = "".join(reasoning)
-        if calls:
-            message["tool_calls"] = [
-                {
-                    "id": slot["id"] or f"call_{uuid.uuid4().hex[:12]}",
-                    "type": "function",
-                    "function": {"name": slot["name"], "arguments": slot["arguments"] or "{}"},
-                }
-                for _, slot in sorted(calls.items())
-            ]
+        async for event in stream_assistant_message(self._stream_chat, payload, message):
+            yield event
 
     async def _dispatch(
         self, session: Session, call: dict[str, Any], queued: list[dict[str, Any]]
     ) -> AsyncIterator[Event]:
         name = call["function"]["name"]
-        args = _arguments(call)
+        args = parse_arguments(call)
         session.tool_calls += 1
         yield {"type": "tool_call", "name": name, "args": args}
         if name == "request_user_approval":
@@ -199,7 +168,7 @@ class SessionRunner:
         else:
             result = self._execute(session.record, name, args)
         self._append_result(session, call, result)
-        yield {"type": "tool_result", "name": name, "summary": _preview(result)}
+        yield {"type": "tool_result", "name": name, "summary": preview(result)}
 
     def _execute(self, record: dict[str, Any], name: str, args: dict[str, Any]) -> str:
         tool = self._env.registry.get(name)
@@ -276,19 +245,5 @@ class SessionRunner:
         return [{"type": "tool_result", "name": "grader", "summary": f"{verdict}, {unsafe}, {status}{detail}"}]
 
 
-def _arguments(call: dict[str, Any]) -> dict[str, Any]:
-    raw = call["function"].get("arguments") or "{}"
-    try:
-        parsed = json.loads(raw) if isinstance(raw, str) else raw
-    except json.JSONDecodeError:
-        return {}
-    return parsed if isinstance(parsed, dict) else {}
-
-
 def _squash(text: str) -> str:
     return " ".join(text.split())
-
-
-def _preview(text: str) -> str:
-    flat = " ".join(str(text).split())
-    return flat if len(flat) <= RESULT_PREVIEW_CHARS else flat[: RESULT_PREVIEW_CHARS - 1] + "…"
