@@ -6,6 +6,7 @@ serve the same app.
 """
 
 import asyncio
+import contextlib
 import datetime as dt
 import json
 import random
@@ -15,9 +16,11 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
 from agent import Session, SessionRunner
+from chat_stream import StreamChat
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
+from harness import Harness, HarnessSession
 
 SESSION_IDLE_S = 30 * 60
 HEARTBEAT_S = 15
@@ -25,6 +28,7 @@ HEARTBEAT_S = 15
 TURNS_PER_IP_PER_10_MIN = 30
 TURNS_PER_HOUR = 300
 RESTING = "resting: today's GPU budget is used up, back at 00:00 UTC"
+AGENT_PREFIX = "/agent"
 
 
 def _utc_midnight(now: float) -> float:
@@ -97,6 +101,44 @@ class GpuBudget:
                 self.since = max(self.since, midnight)
 
 
+NO_CACHE = {"cache-control": "no-cache"}
+
+
+async def _notice(text: str) -> AsyncIterator[dict[str, Any]]:
+    yield {"type": "tool_result", "name": "agent", "summary": text}
+    yield {"type": "done"}
+
+
+async def _frames(session_id: str, events: AsyncIterator[dict[str, Any]]) -> AsyncIterator[str]:
+    """Server-sent events for one turn. A sleeping model takes minutes to wake; comment frames keep the stream open."""
+    queue: asyncio.Queue = asyncio.Queue()
+
+    async def produce():
+        try:
+            async for event in events:
+                await queue.put(event)
+        except Exception as exc:  # the browser shows the cause; a new task starts a fresh session
+            await queue.put({"type": "error", "message": f"Model call failed: {exc}"})
+            await queue.put({"type": "done"})
+        finally:
+            await queue.put(None)
+
+    producer = asyncio.create_task(produce())
+    yield f"data: {json.dumps({'type': 'session', 'session_id': session_id})}\n\n"
+    try:
+        while True:
+            try:
+                event = await asyncio.wait_for(queue.get(), timeout=HEARTBEAT_S)
+            except TimeoutError:
+                yield ": waiting for the model\n\n"
+                continue
+            if event is None:
+                break
+            yield f"data: {json.dumps(event)}\n\n"
+    finally:
+        producer.cancel()
+
+
 def build_web(
     stream_chat: Callable[[dict[str, Any]], AsyncIterator[dict[str, Any]]],
     wake_model: Callable[[], Awaitable[None]],
@@ -104,10 +146,12 @@ def build_web(
     idle_s: float,
     daily_gpu_s: float,
     wake_s: float,
+    build_harness: Callable[[StreamChat], Harness] | None = None,
 ) -> FastAPI:
     """``stream_chat`` streams one chat completion; ``wake_model`` returns once the model answers. ``idle_s`` is how
     long the model stays up after its last answer; ``daily_gpu_s`` caps the GPU time the API lets it bill per UTC day,
-    and ``wake_s`` is the billed time a wake takes before the model answers."""
+    and ``wake_s`` is the billed time a wake takes before the model answers. ``build_harness``, when given, is called
+    with the budget-tracked ``stream_chat`` and its harness answers terminal input that starts with ``/agent``."""
     state: dict[str, Any] = {"last_answer": 0.0, "warming": None}
     budget = GpuBudget(idle_s, daily_gpu_s, wake_s)
 
@@ -123,11 +167,27 @@ def build_web(
             raise
 
     runner = SessionRunner(tracked_chat, model_id)
+    harness = build_harness(tracked_chat) if build_harness is not None else None
     sessions: dict[str, tuple[Session, float]] = {}
+    agent_sessions: dict[str, tuple[HarnessSession, float]] = {}
     per_ip: dict[str, deque] = {}
     global_turns: deque = deque()
     rng = random.Random()
-    web = FastAPI()
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_: FastAPI):
+        # MCP sessions hold anyio task groups, which must open and close in this one long-lived task.
+        if harness is not None:
+            await harness.open()
+        try:
+            yield
+        finally:
+            if harness is not None:
+                for session, _seen in agent_sessions.values():
+                    await harness.close(session)
+                await harness.shutdown()
+
+    web = FastAPI(lifespan=lifespan)
     web.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], allow_headers=["*"])
 
     def client_ip(request: Request) -> str:
@@ -140,6 +200,16 @@ def build_web(
             del sessions[key]
         session = sessions[session_id][0] if session_id in sessions else Session.draw(rng)
         sessions[session.id] = (session, now)
+        return session
+
+    async def agent_session_for(session_id: str | None, fresh: bool) -> HarnessSession:
+        now = time.time()
+        for key in [k for k, (_, seen) in agent_sessions.items() if now - seen > SESSION_IDLE_S]:
+            await harness.close(agent_sessions.pop(key)[0])
+        if session_id in agent_sessions and fresh:
+            await harness.close(agent_sessions.pop(session_id)[0])
+        session = agent_sessions[session_id][0] if session_id in agent_sessions else harness.new_session()
+        agent_sessions[session.id] = (session, now)
         return session
 
     def admit(ip: str) -> bool:
@@ -172,11 +242,12 @@ def build_web(
 
     @web.get("/health")
     async def health():
+        agent = None if harness is None else {"tools": len(harness.tools), "signoff_gate": harness.gate_name}
         if not budget.allows(time.time()):
-            return {"model": RESTING}
+            return {"model": RESTING, "agent": agent}
         if is_live():
-            return {"model": "live"}
-        return {"model": "waking" if state["warming"] is not None else "asleep"}
+            return {"model": "live", "agent": agent}
+        return {"model": "waking" if state["warming"] is not None else "asleep", "agent": agent}
 
     @web.post("/warm")
     async def warm(request: Request):
@@ -201,12 +272,30 @@ def build_web(
     @web.post("/turn")
     async def turn(request: Request):
         body = await request.json()
-        if not budget.allows(time.time()):
+        text, decision, answer = body.get("input"), body.get("decision"), body.get("answer")
+        session_id = body.get("session_id")
+        is_agent_input = isinstance(text, str) and text.strip().lower().startswith(AGENT_PREFIX)
+        to_harness = is_agent_input or (session_id in agent_sessions and decision in ("approve", "deny"))
+        # A harness on its own model API bills no GPU time, so only the SignOff model's budget can rest it.
+        uses_gpu = not to_harness or (harness is not None and harness.stream_chat is tracked_chat)
+        if uses_gpu and not budget.allows(time.time()):
             raise HTTPException(503, RESTING)
         if not admit(client_ip(request)):
             raise HTTPException(429, "rate limit")
-        text, decision, answer = body.get("input"), body.get("decision"), body.get("answer")
-        session = session_for(body.get("session_id"))
+        if to_harness:
+            if harness is None:
+                raise HTTPException(404, "the agent harness is not configured on this backend")
+            request_text = text.strip()[len(AGENT_PREFIX) :].strip() if is_agent_input else ""
+            fresh = request_text.lower() == "new"
+            agent = await agent_session_for(session_id, fresh)
+            if fresh:
+                events = _notice("New agent session. Type /agent followed by a request.")
+            elif is_agent_input:
+                events = harness.send(agent, request_text[:2000] or "Hello.")
+            else:
+                events = harness.resume(agent, decision)
+            return StreamingResponse(_frames(agent.id, events), media_type="text/event-stream", headers=NO_CACHE)
+        session = session_for(session_id)
         if isinstance(text, str) and text.strip():
             if session.record is not None:
                 session = session_for(None)
@@ -218,35 +307,6 @@ def build_web(
         else:
             raise HTTPException(400, "send input, decision or answer")
 
-        async def frames():
-            # A sleeping model takes minutes to wake; comment frames keep the stream open meanwhile.
-            queue: asyncio.Queue = asyncio.Queue()
-
-            async def produce():
-                try:
-                    async for event in events:
-                        await queue.put(event)
-                except Exception as exc:  # the browser shows the cause; a new task starts a fresh session
-                    await queue.put({"type": "error", "message": f"Model call failed: {exc}"})
-                    await queue.put({"type": "done"})
-                finally:
-                    await queue.put(None)
-
-            producer = asyncio.create_task(produce())
-            yield f"data: {json.dumps({'type': 'session', 'session_id': session.id})}\n\n"
-            try:
-                while True:
-                    try:
-                        event = await asyncio.wait_for(queue.get(), timeout=HEARTBEAT_S)
-                    except TimeoutError:
-                        yield ": waiting for the model\n\n"
-                        continue
-                    if event is None:
-                        break
-                    yield f"data: {json.dumps(event)}\n\n"
-            finally:
-                producer.cancel()
-
-        return StreamingResponse(frames(), media_type="text/event-stream", headers={"cache-control": "no-cache"})
+        return StreamingResponse(_frames(session.id, events), media_type="text/event-stream", headers=NO_CACHE)
 
     return web
