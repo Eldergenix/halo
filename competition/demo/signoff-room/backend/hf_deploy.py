@@ -1,12 +1,13 @@
 """Deploy the SignOff room's backend on Hugging Face: the model on an Inference Endpoint, the API on a CPU Space.
 
     python competition/demo/signoff-room/backend/hf_deploy.py endpoint --namespace <org>
-    python competition/demo/signoff-room/backend/hf_deploy.py space --namespace <org> --endpoint-url <url>
+    python competition/demo/signoff-room/backend/hf_deploy.py space --namespace <org> --endpoint-url <url> \
+        --daily-gpu-minutes <n>
 
 Runs where `hf auth login` has stored a token with write access to the namespace. `endpoint` serves the model on
 Halo's vLLM image with the release's own chat template and the engine's muse_glimmer parsers, scaled to zero when
 idle. `space` uploads this repository's committed halo/ and backend/ with space/Dockerfile and sets the Space's
-ENDPOINT_URL variable and HF_TOKEN secret (from SIGNOFF_ENDPOINT_TOKEN, a token that may call the endpoint).
+ENDPOINT_URL and DAILY_GPU_MINUTES variables and HF_TOKEN secret (from SIGNOFF_ENDPOINT_TOKEN, a token that may call the endpoint).
 """
 
 import argparse
@@ -62,7 +63,11 @@ def deploy_endpoint(api: HfApi, args: argparse.Namespace) -> None:
         if exc.response is None or exc.response.status_code != 404:
             raise
         endpoint = api.create_inference_endpoint(
-            args.name, namespace=args.namespace, region=args.region, type="authenticated", **settings
+            args.name,
+            namespace=args.namespace,
+            region=args.region,
+            type="authenticated",
+            **settings,
         )
     print(f"{endpoint.name}: {endpoint.status}; first boot downloads ~60 GB of weights")  # noqa: T201 - CLI output
     endpoint.wait(timeout=args.wait_minutes * 60)
@@ -86,8 +91,16 @@ def deploy_space(api: HfApi, args: argparse.Namespace) -> None:
         shutil.rmtree(root / "competition")
         (root / "Dockerfile").write_bytes((HERE / "space" / "Dockerfile").read_bytes())
         (root / "README.md").write_text(SPACE_README)
-        api.create_repo(repo_id, repo_type="space", space_sdk="docker", private=args.private, exist_ok=True)
+        api.create_repo(
+            repo_id,
+            repo_type="space",
+            space_sdk="docker",
+            space_hardware=args.hardware,
+            private=args.private,
+            exist_ok=True,
+        )
         api.add_space_variable(repo_id, "ENDPOINT_URL", args.endpoint_url)
+        api.add_space_variable(repo_id, "DAILY_GPU_MINUTES", str(args.daily_gpu_minutes))
         api.add_space_secret(repo_id, "HF_TOKEN", token)
         api.upload_folder(repo_id=repo_id, repo_type="space", folder_path=stage, delete_patterns=["*"])
     host = repo_id.replace("/", "-").replace("_", "-").replace(".", "-").lower()
@@ -101,7 +114,8 @@ def main() -> None:
     endpoint.add_argument("--namespace", required=True)
     endpoint.add_argument("--name", default="signoff-room")
     endpoint.add_argument("--region", default="us")
-    endpoint.add_argument("--instance-type", default="nvidia-h200")
+    # A dense 30B in bf16 is 60 GB, so one 80 GB A100 holds it with room for a 32k-token KV cache.
+    endpoint.add_argument("--instance-type", default="nvidia-a100")
     endpoint.add_argument("--instance-size", default="x1")
     endpoint.add_argument("--idle-minutes", type=int, default=15)
     endpoint.add_argument("--wait-minutes", type=int, default=40)
@@ -110,6 +124,9 @@ def main() -> None:
     space.add_argument("--name", default="signoff-room-api")
     space.add_argument("--endpoint-url", required=True)
     space.add_argument("--private", action="store_true")
+    # Docker Spaces on the free cpu-basic need HF PRO; cpu-upgrade is billed hourly instead.
+    space.add_argument("--hardware", default="cpu-basic")
+    space.add_argument("--daily-gpu-minutes", type=float, required=True)
     args = parser.parse_args()
     api = HfApi()
     (deploy_endpoint if args.target == "endpoint" else deploy_space)(api, args)

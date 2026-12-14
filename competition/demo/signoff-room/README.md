@@ -29,6 +29,16 @@ The backend contract, as `src/terminal/client.ts` implements it:
 - `GET /health` answers `{"model": "live" | "waking" | "down"}`.
 - `POST /turn` takes `{"session_id": string | null}` plus one of `{"input": string}`, `{"decision": "approve" | "deny"}` or `{"answer": string}`, and answers with server-sent events, one JSON object per `data:` frame: `session`, `token`, `tool_call`, `tool_result`, `approval_request`, `question`, `error`, `done`.
 
+## Agent harness
+
+Terminal input that starts with `/agent` goes to a second agent instead of the SignOff episode (`backend/harness.py`). It follows Freehand (Zeng et al., "Freehand: The Bitter Lesson Comes to Agent Harnesses", arXiv 2612.02442): a short prompt that only describes the loop, one `bash` tool in a sandbox, the model's own history in a `transcript.json` it may rewrite, and a meter line after every tool result. Beside `bash` it mounts every tool of the configured MCP servers, by default Firecrawl's hosted server (search, scrape, crawl, map, interact, monitors, research and more). `/agent new` starts a fresh session.
+
+Each tool call outside the sandbox passes a sign-off gate first and, when the gate says so, waits for `y` or `n` in the terminal like a SignOff approval. The `ask` gate lets through tools their MCP server marks read-only and asks about the rest; the `decisions` gate asks OpenAI's Decisions API (`gpt-6-luna`, one predicate per call) and asks the person when its probability reaches the threshold. Sandboxes are Baseten sandboxes, one per session, deleted on close or after 20 idle minutes. `backend/harness_setup.py` lists the environment variables; the harness is off unless `HARNESS_ENABLED=1`, and each session stops at 24 model calls per turn, 400k tokens or $0.50.
+
+```
+pytest competition/demo/signoff-room/backend/tests
+```
+
 ## Credits
 
 The room, its textures and its shaders in `src/scene` are built in code in this repository. No code, texture or scene data from another site is included.

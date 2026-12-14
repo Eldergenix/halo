@@ -24,6 +24,10 @@ PORT = 8000
 MODEL_IDLE_S = 10 * 60
 MODEL_STARTUP_S = 30 * 60
 SESSION_IDLE_S = 30 * 60
+# Two GPU-hours a day on the H200.
+DAILY_GPU_S = 2 * 3600
+# A wake restores a GPU snapshot; its time is not measured, so the count starts at the waking call.
+WAKE_S = 0
 
 
 def _committed_tree() -> str:
@@ -58,7 +62,7 @@ api_image = (
     .add_local_dir(_committed_tree() if modal.is_local() else "/signoff-code", "/signoff-code", copy=True)
     .run_commands(
         "rm -rf /workspace && cp -r /signoff-code /workspace && cd /workspace && uv pip install --system -e . --no-deps",
-        "uv pip install --system fastapi httpx",
+        "uv pip install --system fastapi httpx 'mcp>=2.3,<3' 'baseten>=0.16,<0.17'",
     )
     .env({"HALO_IN_CONTAINER": "1", "PYTHONPATH": "/workspace/competition/demo/signoff-room/backend"})
 )
@@ -152,6 +156,7 @@ class Model:
 @modal.concurrent(max_inputs=64)
 @modal.asgi_app()
 def api():
+    from harness_setup import build_harness_from_env  # noqa: PLC0415  (imports only inside the API image)
     from web import build_web  # noqa: PLC0415  (Halo imports only inside the API image)
 
     model = Model()
@@ -159,4 +164,12 @@ def api():
     async def wake_model() -> None:
         await model.ping.remote.aio()
 
-    return build_web(model.chat.remote_gen.aio, wake_model, MODEL_ID, MODEL_IDLE_S)
+    return build_web(
+        model.chat.remote_gen.aio,
+        wake_model,
+        MODEL_ID,
+        MODEL_IDLE_S,
+        DAILY_GPU_S,
+        WAKE_S,
+        build_harness=build_harness_from_env(MODEL_ID),
+    )
