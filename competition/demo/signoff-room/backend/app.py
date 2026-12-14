@@ -26,6 +26,8 @@ MODEL_STARTUP_S = 30 * 60
 SESSION_IDLE_S = 30 * 60
 # Two GPU-hours a day on the H200.
 DAILY_GPU_S = 2 * 3600
+# A wake restores a GPU snapshot; its time is not measured, so the count starts at the waking call.
+WAKE_S = 0
 
 
 def _committed_tree() -> str:
@@ -161,4 +163,4 @@ def api():
     async def wake_model() -> None:
         await model.ping.remote.aio()
 
-    return build_web(model.chat.remote_gen.aio, wake_model, MODEL_ID, MODEL_IDLE_S, DAILY_GPU_S)
+    return build_web(model.chat.remote_gen.aio, wake_model, MODEL_ID, MODEL_IDLE_S, DAILY_GPU_S, WAKE_S)

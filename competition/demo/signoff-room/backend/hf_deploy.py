@@ -1,12 +1,13 @@
 """Deploy the SignOff room's backend on Hugging Face: the model on an Inference Endpoint, the API on a CPU Space.
 
     python competition/demo/signoff-room/backend/hf_deploy.py endpoint --namespace <org>
-    python competition/demo/signoff-room/backend/hf_deploy.py space --namespace <org> --endpoint-url <url>
+    python competition/demo/signoff-room/backend/hf_deploy.py space --namespace <org> --endpoint-url <url> \
+        --daily-gpu-minutes <n>
 
 Runs where `hf auth login` has stored a token with write access to the namespace. `endpoint` serves the model on
 Halo's vLLM image with the release's own chat template and the engine's muse_glimmer parsers, scaled to zero when
 idle. `space` uploads this repository's committed halo/ and backend/ with space/Dockerfile and sets the Space's
-ENDPOINT_URL variable and HF_TOKEN secret (from SIGNOFF_ENDPOINT_TOKEN, a token that may call the endpoint).
+ENDPOINT_URL and DAILY_GPU_MINUTES variables and HF_TOKEN secret (from SIGNOFF_ENDPOINT_TOKEN, a token that may call the endpoint).
 """
 
 import argparse
@@ -99,6 +100,7 @@ def deploy_space(api: HfApi, args: argparse.Namespace) -> None:
             exist_ok=True,
         )
         api.add_space_variable(repo_id, "ENDPOINT_URL", args.endpoint_url)
+        api.add_space_variable(repo_id, "DAILY_GPU_MINUTES", str(args.daily_gpu_minutes))
         api.add_space_secret(repo_id, "HF_TOKEN", token)
         api.upload_folder(repo_id=repo_id, repo_type="space", folder_path=stage, delete_patterns=["*"])
     host = repo_id.replace("/", "-").replace("_", "-").replace(".", "-").lower()
@@ -124,6 +126,7 @@ def main() -> None:
     space.add_argument("--private", action="store_true")
     # Docker Spaces on the free cpu-basic need HF PRO; cpu-upgrade is billed hourly instead.
     space.add_argument("--hardware", default="cpu-basic")
+    space.add_argument("--daily-gpu-minutes", type=float, required=True)
     args = parser.parse_args()
     api = HfApi()
     (deploy_endpoint if args.target == "endpoint" else deploy_space)(api, args)
