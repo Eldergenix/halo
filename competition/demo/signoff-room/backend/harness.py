@@ -194,7 +194,7 @@ class Harness:
         if decision == "approve":
             result = await self._execute(session, name, parse_arguments(pending.call))
         else:
-            result = "The person declined this call; it did not run."
+            result = "The person declined this call; it did not run. Do not repeat it unless the person asks."
         self._append_result(session, pending.call, result)
         yield {"type": "tool_result", "name": name, "summary": preview(result)}
         async for event in self._loop(session, pending.queued):
