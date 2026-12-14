@@ -55,7 +55,7 @@ def test_agent_input_and_its_sign_off_reach_the_harness_and_plain_input_does_not
     chat, _ = scripted([{"tool_calls": [_call("firecrawl_monitor_create", {"url": "u"})]}, {"content": "watching"}])
     hub = FakeHub()
     harness = build(chat, hub=hub)
-    web = build_web(_never, _awake, "m", 900, 3600, build_harness=lambda tracked_chat: harness)
+    web = build_web(_never, _awake, "m", 900, 3600, 240, build_harness=lambda tracked_chat: harness)
     with TestClient(web) as client:
         assert client.get("/health").json()["agent"] == {"tools": 3, "signoff_gate": "ask"}
         first = _events(client.post("/turn", json={"session_id": None, "input": "/agent watch u"}))
@@ -65,3 +65,13 @@ def test_agent_input_and_its_sign_off_reach_the_harness_and_plain_input_does_not
         assert hub.calls and any(e.get("text") == "watching" for e in second)
         plain = _events(client.post("/turn", json={"session_id": session_id, "input": "send 5 USDC"}))
         assert plain[1]["summary"] == "signoff runner got send 5 USDC"
+
+
+def test_a_spent_gpu_budget_rests_signoff_turns_but_not_a_harness_on_its_own_model():
+    chat, _ = scripted([{"content": "still here"}])
+    harness = build(chat)
+    web = build_web(_never, _awake, "m", 900, 0, 240, build_harness=lambda tracked_chat: harness)
+    with TestClient(web) as client:
+        assert client.post("/turn", json={"session_id": None, "input": "send 5 USDC"}).status_code == 503
+        events = _events(client.post("/turn", json={"session_id": None, "input": "/agent hi"}))
+        assert any(e.get("text") == "still here" for e in events)

@@ -40,6 +40,10 @@ BASH_TOOL = {
 }  # fmt: skip
 
 
+def _utc_day() -> str:
+    return time.strftime("%Y-%m-%d", time.gmtime())
+
+
 def build_prompt(workdir: str, mcp_tool_count: int) -> str:
     """The descriptive system prompt: how the loop works and what the model can see, and no rules for the task."""
     web = (
@@ -103,11 +107,14 @@ class Meter:
 
 @dataclass
 class HarnessLimits:
-    """Per-session caps a public demo needs: model calls per person turn, tokens and dollars per session."""
+    """Caps a public demo needs: model calls per person turn, tokens and dollars per session, and model dollars and
+    new sessions (each one a sandbox) per UTC day across everyone. The day's counts live in memory."""
 
     turns_per_input: int = 24
     session_tokens: int = 400_000
     session_cost: float = 0.50
+    daily_cost: float = 5.0
+    daily_sessions: int = 100
 
 
 @dataclass
@@ -142,7 +149,7 @@ class Harness:
         limits: HarnessLimits,
         prices: tuple[float, float] = (0.0, 0.0),
     ) -> None:
-        self._stream_chat = stream_chat
+        self.stream_chat = stream_chat
         self._model = model
         self._hub = hub
         self._gate = gate
@@ -150,6 +157,9 @@ class Harness:
         self._limits = limits
         self._prices = prices
         self.tools: list[dict[str, Any]] = []
+        self._day = _utc_day()
+        self._spent_today = 0.0
+        self._sessions_today = 0
 
     @property
     def gate_name(self) -> str:
@@ -173,6 +183,12 @@ class Harness:
             yield {"type": "done"}
             return
         if session.sandbox is None:
+            self._roll_day()
+            if self._sessions_today >= self._limits.daily_sessions:
+                yield {"type": "error", "message": "The agent has started all of today's sessions. Back at 00:00 UTC."}
+                yield {"type": "done"}
+                return
+            self._sessions_today += 1
             session.sandbox = await self._open_sandbox()
             session.messages = [
                 {"role": "system", "content": build_prompt(session.sandbox.workdir, len(self._hub.tools))}
@@ -230,9 +246,12 @@ class Harness:
                 "stream": True,
                 "stream_options": {"include_usage": True},
             }
-            async for event in stream_assistant_message(self._stream_chat, payload, message, usage):
+            async for event in stream_assistant_message(self.stream_chat, payload, message, usage):
                 yield event
+            cost_before = session.meter.cost
             session.meter.record(usage, len(json.dumps(session.messages)) // 4)
+            self._roll_day()
+            self._spent_today += session.meter.cost - cost_before
             message.pop("reasoning_content", None)  # providers reject it on the way back in
             session.turn_start = len(session.messages)
             session.messages.append(message)
@@ -250,7 +269,15 @@ class Harness:
             return f"This session used its {self._limits.session_tokens:,} tokens. Start a new one with /agent new."
         if meter.cost >= self._limits.session_cost:
             return f"This session used its ${self._limits.session_cost:.2f} budget. Start a new one with /agent new."
+        self._roll_day()
+        if self._spent_today >= self._limits.daily_cost:
+            return "The agent has used today's model budget. Back at 00:00 UTC."
         return None
+
+    def _roll_day(self) -> None:
+        day = _utc_day()
+        if day != self._day:
+            self._day, self._spent_today, self._sessions_today = day, 0.0, 0
 
     async def _dispatch(
         self, session: HarnessSession, call: dict[str, Any], queued: list[dict[str, Any]]

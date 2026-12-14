@@ -8,6 +8,7 @@
 | ``HARNESS_MCP_SERVERS`` | JSON list of MCP servers (``mcp_servers.py``); unset mounts Firecrawl's hosted server with ``FIRECRAWL_API_KEY`` |
 | ``HARNESS_SANDBOX`` | ``baseten`` (default, needs ``BASETEN_API_KEY``) or ``local`` (no isolation) |
 | ``HARNESS_SIGNOFF_GATE`` | ``ask`` (default) or ``decisions`` (needs ``OPENAI_API_KEY``); ``HARNESS_DECISIONS_THRESHOLD`` |
+| ``HARNESS_DAILY_COST``, ``HARNESS_DAILY_SESSIONS`` | model dollars and new sessions per UTC day across everyone |
 """
 
 import json
@@ -93,8 +94,13 @@ def build_harness_from_env(signoff_model: str) -> Callable[[StreamChat], Harness
     open_sandbox = _sandbox_opener()
     gate = _gate()
     prices = (float(os.environ.get("HARNESS_PRICE_IN", "0")), float(os.environ.get("HARNESS_PRICE_OUT", "0")))
+    defaults = HarnessLimits()
+    limits = HarnessLimits(
+        daily_cost=float(os.environ.get("HARNESS_DAILY_COST", defaults.daily_cost)),
+        daily_sessions=int(os.environ.get("HARNESS_DAILY_SESSIONS", defaults.daily_sessions)),
+    )
 
     def build(tracked_chat: StreamChat) -> Harness:
-        return Harness(own_chat or tracked_chat, model, hub, gate, open_sandbox, HarnessLimits(), prices)
+        return Harness(own_chat or tracked_chat, model, hub, gate, open_sandbox, limits, prices)
 
     return build

@@ -66,11 +66,13 @@ def scripted(turns):
     return stream_chat, payloads
 
 
-def build(stream_chat, hub=None, gate=None):
+def build(stream_chat, hub=None, gate=None, limits=None, prices=(0.0, 0.0)):
     async def open_sandbox():
         return LocalSandbox()
 
-    harness = Harness(stream_chat, "m", hub or FakeHub(), gate or AskGate(), open_sandbox, HarnessLimits())
+    harness = Harness(
+        stream_chat, "m", hub or FakeHub(), gate or AskGate(), open_sandbox, limits or HarnessLimits(), prices
+    )
     asyncio.run(harness.open())
     return harness
 
@@ -152,6 +154,23 @@ def test_a_call_its_server_marks_read_only_runs_without_asking():
     events = asyncio.run(collect(harness.send(session, "search")))
     assert hub.calls == [("firecrawl_search", {"query": "halo"})]
     assert not any(e["type"] == "approval_request" for e in events) and session.pending is None
+
+
+def test_the_day_caps_new_sessions_across_everyone():
+    chat, payloads = scripted([{"content": "one"}, {"content": "two"}])
+    harness = build(chat, limits=HarnessLimits(daily_sessions=1))
+    asyncio.run(collect(harness.send(harness.new_session(), "first")))
+    events = asyncio.run(collect(harness.send(harness.new_session(), "second")))
+    assert len(payloads) == 1 and "today's sessions" in events[0]["message"]
+
+
+def test_the_day_caps_model_dollars_across_sessions():
+    # Each scripted call reports 1,000 prompt and 50 completion tokens: $1.05 at $1,000 / $1,000 per million.
+    chat, payloads = scripted([{"content": "one"}, {"content": "two"}])
+    harness = build(chat, limits=HarnessLimits(daily_cost=1.0, session_cost=100.0), prices=(1000.0, 1000.0))
+    asyncio.run(collect(harness.send(harness.new_session(), "first")))
+    events = asyncio.run(collect(harness.send(harness.new_session(), "second")))
+    assert len(payloads) == 1 and "today's model budget" in events[0]["message"]
 
 
 def _decisions_gate(answer):

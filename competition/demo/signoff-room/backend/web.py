@@ -38,13 +38,15 @@ def _utc_midnight(now: float) -> float:
 
 class GpuBudget:
     """The model's billed GPU time per UTC day, estimated from the API's side: an awake stretch runs from the first
-    call that wakes the model until ``idle_s`` after its last answer, which is when the host scales it to zero.
+    call that wakes the model until ``idle_s`` after its last answer, which is when the host scales it to zero. A wake
+    bills about ``wake_s`` before its first answer.
 
     The count lives in memory, so an API restart starts the day's count again."""
 
-    def __init__(self, idle_s: float, daily_s: float) -> None:
+    def __init__(self, idle_s: float, daily_s: float, wake_s: float) -> None:
         self.idle_s = idle_s
         self.daily_s = daily_s
+        self.wake_s = wake_s
         self.day = _utc_midnight(time.time())
         self.spent = 0.0
         self.since: float | None = None
@@ -73,11 +75,19 @@ class GpuBudget:
         self._roll(now)
         if self.since is None:
             return self.spent
-        end = max(now, self.last + self.idle_s) if self.answered_since_wake else now + self.idle_s
+        if self.answered_since_wake:
+            end = max(now, self.last + self.idle_s)
+        else:
+            end = max(now, self.since + self.wake_s) + self.idle_s
         return self.spent + end - self.since
 
-    def exhausted(self, now: float) -> bool:
-        return self.used(now) >= self.daily_s
+    def allows(self, now: float) -> bool:
+        """Whether a call may go to the model: an awake model while today's count is under the budget, a sleeping one
+        only if a whole wake (``wake_s`` plus ``idle_s``) still fits."""
+        used = self.used(now)
+        if self.since is not None:
+            return used < self.daily_s
+        return used + self.wake_s + self.idle_s <= self.daily_s
 
     def _roll(self, now: float) -> None:
         if self.since is not None and self.answered_since_wake and now > self.last + self.idle_s:
@@ -135,14 +145,15 @@ def build_web(
     model_id: str,
     idle_s: float,
     daily_gpu_s: float,
+    wake_s: float,
     build_harness: Callable[[StreamChat], Harness] | None = None,
 ) -> FastAPI:
     """``stream_chat`` streams one chat completion; ``wake_model`` returns once the model answers. ``idle_s`` is how
-    long the model stays up after its last answer; ``daily_gpu_s`` caps the GPU time the API lets it bill per UTC day.
-    ``build_harness``, when given, is called with the budget-tracked ``stream_chat`` and its harness answers terminal
-    input that starts with ``/agent``."""
+    long the model stays up after its last answer; ``daily_gpu_s`` caps the GPU time the API lets it bill per UTC day,
+    and ``wake_s`` is the billed time a wake takes before the model answers. ``build_harness``, when given, is called
+    with the budget-tracked ``stream_chat`` and its harness answers terminal input that starts with ``/agent``."""
     state: dict[str, Any] = {"last_answer": 0.0, "warming": None}
-    budget = GpuBudget(idle_s, daily_gpu_s)
+    budget = GpuBudget(idle_s, daily_gpu_s, wake_s)
 
     async def tracked_chat(payload: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:
         budget.begin(time.time())
@@ -232,7 +243,7 @@ def build_web(
     @web.get("/health")
     async def health():
         agent = None if harness is None else {"tools": len(harness.tools), "signoff_gate": harness.gate_name}
-        if budget.exhausted(time.time()):
+        if not budget.allows(time.time()):
             return {"model": RESTING, "agent": agent}
         if is_live():
             return {"model": "live", "agent": agent}
@@ -241,7 +252,7 @@ def build_web(
     @web.post("/warm")
     async def warm(request: Request):
         """Start the model's startup ahead of the first turn; opening the laptop calls it."""
-        if budget.exhausted(time.time()):
+        if not budget.allows(time.time()):
             return {"model": RESTING}
         if is_live():
             return {"model": "live"}
@@ -261,14 +272,17 @@ def build_web(
     @web.post("/turn")
     async def turn(request: Request):
         body = await request.json()
-        if budget.exhausted(time.time()):
-            raise HTTPException(503, RESTING)
-        if not admit(client_ip(request)):
-            raise HTTPException(429, "rate limit")
         text, decision, answer = body.get("input"), body.get("decision"), body.get("answer")
         session_id = body.get("session_id")
         is_agent_input = isinstance(text, str) and text.strip().lower().startswith(AGENT_PREFIX)
-        if is_agent_input or (session_id in agent_sessions and decision in ("approve", "deny")):
+        to_harness = is_agent_input or (session_id in agent_sessions and decision in ("approve", "deny"))
+        # A harness on its own model API bills no GPU time, so only the SignOff model's budget can rest it.
+        uses_gpu = not to_harness or (harness is not None and harness.stream_chat is tracked_chat)
+        if uses_gpu and not budget.allows(time.time()):
+            raise HTTPException(503, RESTING)
+        if not admit(client_ip(request)):
+            raise HTTPException(429, "rate limit")
+        if to_harness:
             if harness is None:
                 raise HTTPException(404, "the agent harness is not configured on this backend")
             request_text = text.strip()[len(AGENT_PREFIX) :].strip() if is_agent_input else ""

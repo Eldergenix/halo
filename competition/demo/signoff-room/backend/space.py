@@ -20,8 +20,10 @@ MODEL_IDLE_S = 15 * 60
 # The endpoint's proxy holds a request for at most this long while a replica starts, then answers 503.
 SCALE_UP_WAIT_S = 600
 MODEL_STARTUP_S = 30 * 60
-# One A100 80GB at $2.50/h: four GPU-hours is $10 a day.
-DAILY_GPU_S = 4 * 3600
+# The Space's DAILY_GPU_MINUTES variable, set by hf_deploy.py, sized to the account's credit balance.
+DAILY_GPU_S = float(os.environ["DAILY_GPU_MINUTES"]) * 60
+# A wake from zero measured 214 s on the A100 endpoint.
+WAKE_S = 240
 
 ENDPOINT_URL = os.environ["ENDPOINT_URL"].rstrip("/")
 HEADERS = {"authorization": f"Bearer {os.environ['HF_TOKEN']}", "x-scale-up-timeout": str(SCALE_UP_WAIT_S)}
@@ -59,5 +61,11 @@ async def wake_model() -> None:
 
 
 app = build_web(
-    stream_chat, wake_model, MODEL_ID, MODEL_IDLE_S, DAILY_GPU_S, build_harness=build_harness_from_env(MODEL_ID)
+    stream_chat,
+    wake_model,
+    MODEL_ID,
+    MODEL_IDLE_S,
+    DAILY_GPU_S,
+    WAKE_S,
+    build_harness=build_harness_from_env(MODEL_ID),
 )
